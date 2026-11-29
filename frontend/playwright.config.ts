@@ -1,0 +1,21 @@
+import { defineConfig } from "@playwright/test";
+
+export default defineConfig({
+  testDir: "./e2e",
+  use: {
+    baseURL: "http://localhost:3000",
+    channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
+  },
+  webServer: [
+    {
+      command:
+        "uv run --directory ../backend --locked uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1",
+      url: "http://127.0.0.1:8000/health",
+    },
+    {
+      command: "pnpm dev",
+      url: "http://localhost:3000/",
+      env: { BACKEND_ORIGIN: "http://127.0.0.1:8000" },
+    },
+  ],
+});

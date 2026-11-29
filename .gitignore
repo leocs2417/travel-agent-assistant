@@ -1,0 +1,33 @@
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+poc/results/raw/*
+
+# Frontend and Python tooling
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage/
+playwright-report/
+test-results/
+playwright/.cache/
+
+# Local application data
+*.log
+logs/
+runtime/
+users.json
+
+# Machine metadata and local Phase 0 request metadata
+.DS_Store
+poc/results/summary.json
+.tools/
+users.json.lock

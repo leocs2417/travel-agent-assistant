@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>高德地图验证</title>
+<style>
+body { margin: 16px; font: 16px system-ui, sans-serif; }
+#map { height: 70vh; min-height: 320px; }
+</style>
+<h1>北京景点地图验证</h1>
+<p id="status" role="status">加载中</p>
+<p>橙色虚线表示景点访问顺序。</p>
+<div id="map"></div>
+<script>
+window.mapChecks = { errors: [], loaded: false, clicked: false };
+const checked = window.mapChecks;
+window.addEventListener("error", event => {
+  checked.errors.push(String(event.message || event.target?.tagName || "error")
+    .match(/(?:INVALID|USERKEY|SERVICE|DAILY|CUQPS)_[A-Z_]+/)?.[0] || "error");
+}, true);
+window._AMapSecurityConfig = { serviceHost: location.origin + "/_AMapService" };
+</script>
+<script src="AMAP_SCRIPT"></script>
+<script>
+(async () => {
+  const points = await (await fetch("/points")).json();
+  const coords = points.map(point => point.location.split(",").map(Number));
+  const map = new AMap.Map("map", { viewMode: "2D", zoom: 12, center: coords[0] });
+  map.on("complete", () => { checked.loaded = true; });
+  const info = new AMap.InfoWindow({ offset: new AMap.Pixel(0, -24) });
+  const markers = points.map((point, i) => {
+    const button = document.createElement("button");
+    button.textContent = point.name;
+    button.addEventListener("click", () => {
+      const details = document.createElement("p");
+      details.id = "poi-details";
+      details.textContent = point.name + " · " + point.address;
+      info.setContent(details);
+      info.open(map, coords[i]);
+      checked.clicked = true;
+    });
+    return new AMap.Marker({ position: coords[i], content: button });
+  });
+  const line = new AMap.Polyline({ path: coords, strokeColor: "#a34c00", strokeStyle: "dashed" });
+  map.add([...markers, line]);
+  map.setFitView(markers, true, [100, 120, 100, 120]);
+  checked.markers = markers.length;
+  checked.linePoints = line.getPath().length;
+  window.checkFit = () => markers.every(marker => map.getBounds().contains(marker.getPosition()));
+  document.querySelector("#status").textContent = "已添加 " + markers.length + " 个真实景点";
+})().catch(() => {
+  checked.errors.push("initialization_failed");
+  document.querySelector("#status").textContent = "地图初始化失败";
+});
+</script>
+</html>
