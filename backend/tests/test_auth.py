@@ -34,7 +34,14 @@ def test_login_rotation_and_logout(tmp_path: Path) -> None:
 def test_cookie_origin_validation_and_rate_limit(tmp_path: Path) -> None:
     path = tmp_path / "users.json"
     UserStore(path).add("alice", PASSWORD)
-    app = create_app(Settings(users_config_path=path, login_attempt_limit=2))
+    app = create_app(
+        Settings(
+            users_config_path=path,
+            login_attempt_limit=2,
+            environment="production",
+            cookie_secure=True,
+        )
+    )
     with TestClient(app, base_url="https://local.test") as client:
         valid = {"username": "alice", "password": PASSWORD}
         assert (

@@ -1,6 +1,6 @@
 # Travel Agent Assistant
 
-Phase 4.2 已实现后端认证、账号 CLI 及内存状态基础设施，待人工评审。前端仍为工程初始化页。
+Phase 4.3 基线已冻结。人工评审结论为 CONDITIONAL GO，允许按独立指令进入 Phase 4.4 离线开发。前端仍为工程初始化页。
 
 - `frontend/` — Next.js App Router、TypeScript、Tailwind CSS 及测试
 - `backend/` — FastAPI、配置管理与测试
@@ -102,3 +102,11 @@ uv run --locked python -m scripts.manage_users reset-password alice
 会话 Cookie 使用 HttpOnly、SameSite=Lax，路径为 `/api/v1`。复制本地环境模板会明确启用开发配置，允许 HTTP 下关闭 Secure。生产须启用 Secure，并明确设置 HTTPS 入口 Origin；默认环境为 production。启动 Uvicorn 时禁用代理 IP 头，登录限流按直接连接对端计数，反代后同一对端可能共享限额。
 
 默认会话有效 24 小时，工作区空闲有效期 24 小时且不会超过会话，终态任务元数据保留 30 分钟。重新登录会替换同账号会话及旧状态；账号变更、退出和过期会撤销相应会话并清理关联状态。服务重启保留账号文件，清除内存会话、工作区、任务和限流计数。本阶段仅提供任务元数据存储。
+
+## Phase 4.3 工具层
+
+- 普通应用启动与测试不实例化真实外部连接。真实适配器默认关闭，各自需显式启用，并配置密钥、任务级和累计上限。高德还需明确 QPS，方舟模型名称及 HTTPS 端点由配置提供。可选配置见 [后端环境模板](backend/.env.example)。
+- 高德业务入口为 `ToolExecutor.task(...)` 上的四类领域工具。按任务惰性连接，核对工具 Schema 后复用会话。模型使用 `ModelClient`，默认 GLM-5.3-Flash 与原生 JSON Schema，所有结构化结果均经严格 Pydantic 校验。JSON Prompt 可显式选择，校验失败不会自动切换模式。已有 `TRAVEL_LLM_NATIVE_SCHEMA_VERIFIED=false` 会覆盖默认策略，可移除该行以采用模型默认值。两者由后续编排传入同一个单调时钟任务截止点，分别计量工具与模型预算。
+- 高德业务尝试、MCP 初始化、工具清单请求和缓存命中分别计数。模型 Token 以服务端返回为准；缺失仍显示未知，预算按本地保守预留值计。该预留使用序列化输入字节数、配置的额外开销和输出上限，真实模型分词及额外开销待验证。
+- 工具和模型分别使用进程内的用户日、系统日及系统月业务调用计数，按北京时间切换窗口。失败和重试计入调用预算，重启清零。协议统计和应用计数只是本地保护，控制台实际扣量、平台限额及防超支机制待核对。无跨任务数据缓存。
+- Phase 4.3-A 模拟验收 PASS，Phase 4.3-B 真实验收 PARTIAL。原生简单 Schema 与高德六项契约通过，JSON Prompt 的 L03 保留 FAIL。普通测试和应用启动均不消耗剩余预算。[真实验证及评审记录](poc/results/phase-4.3-b/report.md)

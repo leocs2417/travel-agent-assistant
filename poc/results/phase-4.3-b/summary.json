@@ -1,0 +1,273 @@
+{
+  "phase": "4.3-B",
+  "date_shanghai": "2026-11-29",
+  "status": "PARTIAL",
+  "results": {
+    "L01": {
+      "status": "PASS",
+      "elapsed_ms": 1808.293,
+      "http_dispatches": 1,
+      "error": null,
+      "usage": {
+        "input": 19,
+        "output": 32,
+        "total": 51
+      },
+      "reserved_tokens": 12361,
+      "reserve_minus_usage": 12310,
+      "charged_before": 0,
+      "charged_after": 51
+    },
+    "L02": {
+      "status": "PASS",
+      "elapsed_ms": 10042.199,
+      "http_dispatches": 1,
+      "error": null,
+      "usage": {
+        "input": 27,
+        "output": 547,
+        "total": 574
+      },
+      "reserved_tokens": 12875,
+      "reserve_minus_usage": 12301,
+      "charged_before": 51,
+      "charged_after": 625
+    },
+    "L03": {
+      "status": "FAIL",
+      "elapsed_ms": 2568.199,
+      "http_dispatches": 1,
+      "error": "MODEL_FORMAT_ERROR",
+      "usage": {
+        "input": 174,
+        "output": 150,
+        "total": 324
+      },
+      "reserved_tokens": 13036,
+      "reserve_minus_usage": 12712,
+      "charged_before": 625,
+      "charged_after": 949
+    },
+    "M01": {
+      "status": "PASS",
+      "elapsed_ms": 1011.303,
+      "http_dispatches": 1
+    },
+    "M02": {
+      "status": "PASS",
+      "elapsed_ms": 894.036,
+      "http_dispatches": 1
+    },
+    "M03": {
+      "status": "PASS",
+      "elapsed_ms": 975.613,
+      "http_dispatches": 1
+    },
+    "M04": {
+      "status": "PASS",
+      "elapsed_ms": 1067.476,
+      "http_dispatches": 1
+    },
+    "M05": {
+      "status": "PASS",
+      "elapsed_ms": 944.444,
+      "http_dispatches": 1
+    },
+    "M06": {
+      "status": "PASS",
+      "elapsed_ms": 995.107,
+      "http_dispatches": 1
+    }
+  },
+  "actual_model_id": "glm-5.3-flash",
+  "recommended_structure_mode": "native_schema_for_tested_contract",
+  "usage": {
+    "input": 220,
+    "output": 729,
+    "total": 949,
+    "task_token_limit": 36864,
+    "remaining": 35915
+  },
+  "calls": {
+    "llm": 3,
+    "amap_business": 6,
+    "mcp_initialize": 1,
+    "mcp_list_tools": 1,
+    "mcp_initialized_notification": 1,
+    "mcp_get": 0,
+    "mcp_delete": 0,
+    "cache_hits": 0,
+    "blocked_requests": 0
+  },
+  "limits": {
+    "llm": 3,
+    "amap_business": 6,
+    "mcp_initialize": 1,
+    "mcp_list_tools": 1
+  },
+  "phase0_historical_count": 86,
+  "combined_business_count": 92,
+  "combined_remaining": 8,
+  "previous_preflight": {
+    "phase": "4.3-B",
+    "date_shanghai": "2026-11-29",
+    "status": "NOT_RUN",
+    "results": {
+      "L01": {
+        "status": "NOT_RUN",
+        "elapsed_ms": null
+      },
+      "L02": {
+        "status": "NOT_RUN",
+        "elapsed_ms": null
+      },
+      "L03": {
+        "status": "NOT_RUN",
+        "elapsed_ms": null
+      },
+      "M01": {
+        "status": "NOT_RUN",
+        "elapsed_ms": null
+      },
+      "M02": {
+        "status": "NOT_RUN",
+        "elapsed_ms": null
+      },
+      "M03": {
+        "status": "NOT_RUN",
+        "elapsed_ms": null
+      },
+      "M04": {
+        "status": "NOT_RUN",
+        "elapsed_ms": null
+      },
+      "M05": {
+        "status": "NOT_RUN",
+        "elapsed_ms": null
+      },
+      "M06": {
+        "status": "NOT_RUN",
+        "elapsed_ms": null
+      }
+    },
+    "actual_model_id": null,
+    "recommended_structure_mode": null,
+    "usage": null,
+    "calls": {
+      "llm": 0,
+      "amap_business": 0,
+      "mcp_initialize": 0,
+      "mcp_list_tools": 0,
+      "other_protocol": 0,
+      "cache_hits": 0
+    },
+    "limits": {
+      "llm": 3,
+      "amap_business": 6,
+      "mcp_initialize": 1,
+      "mcp_list_tools": 1
+    },
+    "phase0_counter_before_and_after": [
+      86,
+      86
+    ],
+    "blockers": [
+      "LLM task token budget missing; configured call limit 2 permits only two of three cases",
+      "LLM account remaining quota not confirmed",
+      "Amap account remaining quota and local transient processing permission not confirmed"
+    ],
+    "phase4_4_ready": false,
+    "previous_preflight": {
+      "phase": "4.3-B",
+      "date_shanghai": "2026-11-29",
+      "status": "NOT_RUN",
+      "results": {
+        "L01": {
+          "status": "NOT_RUN",
+          "elapsed_ms": null
+        },
+        "L02": {
+          "status": "NOT_RUN",
+          "elapsed_ms": null
+        },
+        "L03": {
+          "status": "NOT_RUN",
+          "elapsed_ms": null
+        },
+        "M01": {
+          "status": "NOT_RUN",
+          "elapsed_ms": null
+        },
+        "M02": {
+          "status": "NOT_RUN",
+          "elapsed_ms": null
+        },
+        "M03": {
+          "status": "NOT_RUN",
+          "elapsed_ms": null
+        },
+        "M04": {
+          "status": "NOT_RUN",
+          "elapsed_ms": null
+        },
+        "M05": {
+          "status": "NOT_RUN",
+          "elapsed_ms": null
+        },
+        "M06": {
+          "status": "NOT_RUN",
+          "elapsed_ms": null
+        }
+      },
+      "actual_model_id": null,
+      "recommended_structure_mode": null,
+      "usage": null,
+      "calls": {
+        "llm": 0,
+        "amap_business": 0,
+        "mcp_initialize": 0,
+        "mcp_list_tools": 0,
+        "other_protocol": 0,
+        "cache_hits": 0
+      },
+      "limits": {
+        "llm": 3,
+        "amap_business": 6,
+        "mcp_initialize": 1,
+        "mcp_list_tools": 1
+      },
+      "phase0_counter_before_and_after": [
+        86,
+        86
+      ],
+      "blockers": [
+        "LLM configuration and remaining quota unconfirmed",
+        "MCP runtime configuration, remaining quota and transient data permission unconfirmed",
+        "Verification transport must enforce single initialization and tool list and prohibit implicit reconnections"
+      ],
+      "phase4_4_ready": false
+    },
+    "preflight_round": 2,
+    "offline_verification": {
+      "pytest_passed": 48,
+      "new_wire_guard_tests": 4,
+      "ruff": true,
+      "ruff_format": true,
+      "mypy": true
+    },
+    "wire_caps": {
+      "llm_configured": 2,
+      "llm_authorized": 3,
+      "amap_calls": 6,
+      "amap_each_tool": 1,
+      "mcp_initialize": 1,
+      "mcp_list_tools": 1,
+      "mcp_initialized_notification": 1,
+      "mcp_get": 1,
+      "mcp_delete": 1,
+      "mcp_pagination": 0,
+      "mcp_resumption": 0
+    }
+  },
+  "phase4_4_ready": false
+}
