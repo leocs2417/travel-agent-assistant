@@ -9,7 +9,7 @@ export default defineConfig({
   webServer: [
     {
       command:
-        "uv run --directory ../backend --locked uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1",
+        "uv run --directory ../backend --locked uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-proxy-headers",
       url: "http://127.0.0.1:8000/health",
     },
     {
