@@ -1,6 +1,6 @@
 # Travel Agent Assistant
 
-Phase 4.3 基线已冻结。人工评审结论为 CONDITIONAL GO，允许按独立指令进入 Phase 4.4 离线开发。前端仍为工程初始化页。
+Phase 4.4 人工评审结论为 PASS，Planning Graph 离线基线已冻结，等待 Phase 4.5 指令。前端仍为工程初始化页。
 
 - `frontend/` — Next.js App Router、TypeScript、Tailwind CSS 及测试
 - `backend/` — FastAPI、配置管理与测试
@@ -110,3 +110,14 @@ uv run --locked python -m scripts.manage_users reset-password alice
 - 高德业务尝试、MCP 初始化、工具清单请求和缓存命中分别计数。模型 Token 以服务端返回为准；缺失仍显示未知，预算按本地保守预留值计。该预留使用序列化输入字节数、配置的额外开销和输出上限，真实模型分词及额外开销待验证。
 - 工具和模型分别使用进程内的用户日、系统日及系统月业务调用计数，按北京时间切换窗口。失败和重试计入调用预算，重启清零。协议统计和应用计数只是本地保护，控制台实际扣量、平台限额及防超支机制待核对。无跨任务数据缓存。
 - Phase 4.3-A 模拟验收 PASS，Phase 4.3-B 真实验收 PARTIAL。原生简单 Schema 与高德六项契约通过，JSON Prompt 的 L03 保留 FAIL。普通测试和应用启动均不消耗剩余预算。[真实验证及评审记录](poc/results/phase-4.3-b/report.md)
+
+
+## Phase 4.4 Planning Graph
+
+后端入口为 `app.agent.planning.plan_trip`。调用方传入结构化旅行需求、任务 ID、已配置的模型和 ModelTask、ToolExecutor，可选订阅同步节点事件。模型和地图工具共用 ModelTask 的单调时钟截止点，使用各自预算。Graph 使用任务级内存 State，通过任务上下文在正常结束、取消和异常时清理 MCP 资源。Graph 不直接写入 WorkspaceStore。当前阶段仅使用合成数据运行，尚未接入业务 HTTP 接口或工作区提交。
+
+七个节点依次执行需求标准化、POI 检索、ID 草案、路线天气与建议补齐、时间费用计算、确定性与语义校验，以及按需局部修正。修正最多两轮，按日期保留未受影响的草案，复用可用路线；候选不足时可重新走预算内检索。Prompt 位于 `backend/app/agent/prompts/`。NodeEvent 只提供实际节点状态、计数和稳定错误代码。
+
+金额使用人民币 Decimal，餐饮及市内交通按人天，住宿按房间乘晚数，离线估算假设每房最多两人。门票等无来源价格保持未知，汇总区分已知估算小计和完整总额。硬预算无法验证时阻止交付。住宿建议需要已查验的地址依据；天气只按接口实际日期展示。
+
+在 `backend/` 运行 `uv run --locked pytest -q tests/test_planning.py`。1、3、7 天合成样本分别消耗 3/6、3/17、3/40 次模型/地图调用。首轮正常任务需要 3 次模型调用，有自由文本时多 1 次，两轮修正每轮最多再用 3 次，Phase 5 真实评估的候选预算为每任务最多 10 次模型业务调用，加 2 次由重试和格式修正共享的余量。Token 上限须按任务大小、序列化输入、输出上限、预留开销和供应商 Usage 调整。7 天合成样本三次请求在 Usage 缺失时累计预留 27,563（测试预留开销 100、输出上限 1,024）；代入 Phase 4.3-B 的每次开销 8,192 和输出上限 4,096，同一输入约需 61,055。建议用实测 Usage 校准预留后再定 10～12 次上限下的 Token 配置。比如按每次最大预留 24,000 则 12 次上界为 288,000，仅用于离线预算推导。实际运行环境配置保持原样。复杂 Schema、真实规划质量、硬约束识别、高德候选覆盖率及 Token 预算精度留待 Phase 5 验证。

@@ -174,6 +174,14 @@ class DomainTools:
         self._blocked: dict[str, ErrorCode] = {}
 
     @property
+    def remaining_calls(self) -> int:
+        return self._budget - self.stats.business_calls
+
+    @property
+    def remaining_searches(self) -> int:
+        return self._executor.limits.search_calls - self.stats.keyword_searches
+
+    @property
     def protocol_stats(self) -> ProtocolStats:
         return self._mcp.stats
 
