@@ -1,6 +1,6 @@
 # Travel Agent Assistant
 
-Phase 4.5 人工评审结论为 PASS，TaskManager、规划 REST API、SSE 与工作区原子提交基线已冻结，等待 Phase 4.6 指令。
+Phase 4.6 PASS。前端核心页面、业务集成和离线端到端验收已通过人工评审。
 
 - `frontend/` — Next.js App Router、TypeScript、Tailwind CSS 及测试
 - `backend/` — FastAPI、配置管理与测试
@@ -141,3 +141,23 @@ uv run --locked python -m scripts.manage_users reset-password alice
 
 
 Phase 4.5 收尾复跑 80 项后端测试全部通过。既有本地 Next.js 同源代理验证覆盖 SSE 快照、心跳、取消事件与流结束。生产反代、真实服务端到端规划与已发出供应商请求的撤回能力仍待后续验证。本次收尾真实外部服务调用为 0。
+
+## Phase 4.6-B 前端预览
+
+在 `frontend/` 执行 `TRAVEL_UI_PREVIEW=1 pnpm dev`，打开 `/login?preview=1`、`/plan?preview=1&replace=1` 或 `/workspace?preview=1`。登录预览使用合成输入 `preview / preview`。工作台底部可手动选择合成任务事件、断线及地图状态。预览只在开发模式与显式开关同时开启时渲染。正式页面无自动 Fixture 回退，正式业务链路与地图配置见下节。
+
+## Phase 4.6-C 本地业务联调
+
+正式页面使用同源 `/api/v1` 和后端 HttpOnly Session。启动 FastAPI 时使用开发环境及预置账号，浏览器通过 `http://localhost:3000/login` 访问。登录后从服务端工作区恢复正式行程与活动任务。EventSource 使用浏览器原生重连，成功终态后重新读取正式工作区。真实服务配置与既有预算沿用后端配置，本阶段的离线环境无需凭据。
+
+`cd frontend && pnpm test:e2e` 会启动测试专用 FastAPI 入口，使用临时预置账号。测试实际经过认证、TaskManager、Planning Graph、SSE 和 Workspace，只有模型与 MCP 传输使用合成数据。浏览器地图 SDK 请求由 Playwright 拦截并在本地应答。构建后可执行 `pnpm exec playwright test -c playwright.production.config.ts` 验证生产预览门禁。
+
+高德地图默认关闭。待人工批准许可证、白名单域名、额度及真实验证后，再设置 `AMAP_MAP_ENABLED=1`、构建期 `NEXT_PUBLIC_AMAP_JS_API_KEY` 与仅服务端的 `AMAP_JS_SECURITY_CODE`。本地使用开发域名和同源代理，生产域名需单独登记并通过 HTTPS 部署。本阶段提供 Next.js 同源 `/api/v1/_AMapService` 代理，校验 Session 后仅将显式允许的 SDK 路径发往固定高德上游。采用 `/api/v1` 前缀以匹配后端 Cookie Path。SDK 实际所需路径及正式域名兼容性留待独立真实验证。Web 服务 Key 仍由后端单独管理。 [高德 JS API 安全密钥使用](https://lbs.amap.com/api/javascript-api-v2/guide/abc/jscode)
+
+
+### Phase 4.6 验收边界与后续验证
+
+- **真实高德地图**保持关闭。启用前需确认高德地图使用许可、开发及生产域名白名单、控制台实际配额，并单独授权验证真实 SDK 加载及所需代理路径。离线验收覆盖固定上游、路径白名单和 Session 校验，以及地图交互与失败降级。
+- **SSE** 已通过本机 Next.js 同源代理验证断线重连、`Last-Event-ID` 及活动任务恢复。生产反向代理下的缓冲、超时及重连行为待部署阶段验证。
+- **规划质量** 已用实际 Planning Graph 和合成外部传输跑通业务链路。真实模型端到端规划质量留待 Phase 5 评估。
+- **前端可访问性及边界** 已验证 1440 × 900、1024 × 768、768 × 1024 和 390 × 844 四种视口，以及键盘选择日期、1 天和 7 天行程、较长的景点名称、地址与旅行建议。375px、横屏、高倍率缩放、完整屏幕阅读器流程、减弱动效与慢网组合，以及超出既有样本的极端数据仍待专项验收。
