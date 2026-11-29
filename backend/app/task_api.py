@@ -11,12 +11,15 @@ from fastapi.responses import StreamingResponse
 from app.auth import active_session, state_for
 from app.domain.planning import BEIJING, TravelRequirements
 from app.services.task_manager import TERMINAL, TaskManager, TaskRejected, snapshot
-from app.state import Session
+from app.state import Session, Workspace
 from app.task_models import (
+    ChatRequest,
     PlanRequest,
+    PublicConstraints,
     TaskAccepted,
     TaskEvent,
     TaskSnapshot,
+    UndoRequest,
     WorkspaceResponse,
     WorkspaceSnapshot,
 )
@@ -49,6 +52,52 @@ async def submit_plan(body: PlanRequest, request: Request) -> TaskAccepted:
         return TaskAccepted(task_id=task.id)
 
 
+@router.post("/agent/chat", status_code=202)
+async def submit_chat(body: ChatRequest, request: Request) -> TaskAccepted:
+    state, manager = state_for(request), api_context(request)
+    async with state.lock:
+        await state.refresh()
+        session = active_session(request, state)
+        task = manager.submit_chat(
+            session, body.message, body.revision, cast(str, request.state.request_id)
+        )
+        return TaskAccepted(task_id=task.id)
+
+
+def workspace_snapshot(
+    workspace: Workspace, *, busy: bool = False
+) -> WorkspaceSnapshot:
+    business = workspace.business
+    assert business is not None
+    c = business.constraints.extracted
+    return WorkspaceSnapshot(
+        id=workspace.id,
+        revision=workspace.revision,
+        requirements=business.constraints.request,
+        itinerary=business.itinerary,
+        constraints=PublicConstraints(
+            required_places=c.required_places,
+            avoided_places=c.avoided_places,
+            hard_needs=c.hard_needs,
+            extra_interests=c.extra_interests,
+            hard_budget_cny=c.hard_budget_cny,
+            day_paces={str(day): pace for day, pace in business.constraints.day_paces},
+        ),
+        warnings=business.warnings,
+        conversation=tuple(entry.message for entry in workspace.conversation),
+        can_undo=workspace.undo_snapshot is not None and not busy,
+    )
+
+
+@router.post("/workspace/undo")
+async def undo_workspace(body: UndoRequest, request: Request) -> WorkspaceSnapshot:
+    state, manager = state_for(request), api_context(request)
+    async with state.lock:
+        await state.refresh()
+        session = active_session(request, state)
+        return workspace_snapshot(manager.undo(session, body.revision))
+
+
 @router.get("/tasks/{task_id}")
 async def task_status(task_id: UUID, request: Request) -> TaskSnapshot:
     state, manager = state_for(request), api_context(request)
@@ -71,7 +120,7 @@ async def cancel_task(task_id: UUID, request: Request) -> TaskSnapshot:
 
 @router.get("/workspace")
 async def workspace(request: Request) -> WorkspaceResponse:
-    state = state_for(request)
+    state, manager = state_for(request), api_context(request)
     async with state.lock:
         await state.refresh()
         session = active_session(request, state)
@@ -80,13 +129,8 @@ async def workspace(request: Request) -> WorkspaceResponse:
         formal = None
         if current is not None:
             state.touch_workspace(current, session)
-            if current.requirements is not None and current.itinerary is not None:
-                formal = WorkspaceSnapshot(
-                    id=current.id,
-                    revision=current.revision,
-                    requirements=current.requirements,
-                    itinerary=current.itinerary,
-                )
+            if current.business is not None:
+                formal = workspace_snapshot(current, busy=manager.is_busy(session))
         return WorkspaceResponse(
             status="ready" if formal is not None else "empty",
             id=current.id if current is not None else None,
@@ -103,9 +147,7 @@ async def delete_workspace(request: Request) -> Response:
     async with state.lock:
         await state.refresh()
         session = active_session(request, state)
-        if state.tasks.active(session) is not None or any(
-            task.session_id == session.id for task, _ in manager.executions.values()
-        ):
+        if state.tasks.active(session) is not None or manager.is_busy(session):
             raise TaskRejected(409, "WORKSPACE_BUSY", "当前工作区有运行中的任务", True)
         state.clear_workspace(session)
     return Response(status_code=204)

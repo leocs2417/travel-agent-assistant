@@ -58,6 +58,58 @@ MAX_REPAIRS = 2
 T = TypeVar("T", bound=BaseModel)
 
 
+async def ask_structured[T: BaseModel](
+    model: ModelClient,
+    model_task: ModelTask,
+    name: str,
+    payload: object,
+    schema: type[T],
+) -> T:
+    log.info("structured prompt", extra={"prompt_id": name})
+    return await model.structured(
+        model_task,
+        [
+            {
+                "role": "system",
+                "content": (PROMPTS / f"{name}.md").read_text(encoding="utf-8"),
+            },
+            {
+                "role": "user",
+                "content": json.dumps(payload, ensure_ascii=False, default=str),
+            },
+        ],
+        schema,
+    )
+
+
+async def routed_leg(
+    tools: DomainTools, requirements: TravelRequirements, origin: POI, destination: POI
+) -> RouteResult | None:
+    near = (
+        hypot(
+            origin.coordinate.longitude - destination.coordinate.longitude,
+            origin.coordinate.latitude - destination.coordinate.latitude,
+        )
+        < 0.012
+    )
+    for mode in permitted_modes(requirements, near):
+        try:
+            route = await tools.get_route(origin, destination, mode)
+        except AdapterError as error:
+            if error.code not in UNAVAILABLE:
+                raise
+            continue
+        if (route.origin_id, route.destination_id, route.mode) != (
+            origin.id,
+            destination.id,
+            mode,
+        ):
+            continue
+        if mode != "walking" or route.duration_seconds <= 1800:
+            return route
+    return None
+
+
 class PlanningState(BaseModel):
     requirements: TravelRequirements
     constraints: EffectiveConstraints | None = None
@@ -127,20 +179,7 @@ class PlanningNodes:
         self.latest: PlanningState | None = None
 
     async def ask(self, name: str, payload: object, schema: type[T]) -> T:
-        return await self.model.structured(
-            self.model_task,
-            [
-                {
-                    "role": "system",
-                    "content": (PROMPTS / f"{name}.md").read_text(encoding="utf-8"),
-                },
-                {
-                    "role": "user",
-                    "content": json.dumps(payload, ensure_ascii=False, default=str),
-                },
-            ],
-            schema,
-        )
+        return await ask_structured(self.model, self.model_task, name, payload, schema)
 
     def result(
         self,
@@ -153,6 +192,7 @@ class PlanningNodes:
         return PlanningResult(
             status="failed" if failure else "success",
             itinerary=None if failure else state.itinerary,
+            constraints=None if failure else state.constraints,
             issues=state.issues + state.warnings if issues is None else issues,
             failure_code=failure,
             repairs=state.repairs if repairs is None else repairs,
@@ -413,30 +453,9 @@ class PlanningNodes:
                 if (first, second) in routes:
                     continue
                 origin, destination = state.pool[first], state.pool[second]
-                near = (
-                    hypot(
-                        origin.coordinate.longitude - destination.coordinate.longitude,
-                        origin.coordinate.latitude - destination.coordinate.latitude,
-                    )
-                    < 0.012
-                )
-                for mode in permitted_modes(c.request, near):
-                    try:
-                        route = await self.tools.get_route(origin, destination, mode)
-                    except AdapterError as error:
-                        if error.code not in UNAVAILABLE:
-                            raise
-                        continue
-                    if (route.origin_id, route.destination_id, route.mode) != (
-                        first,
-                        second,
-                        mode,
-                    ):
-                        continue
-                    if mode == "walking" and route.duration_seconds > 1800:
-                        continue
+                route = await routed_leg(self.tools, c.request, origin, destination)
+                if route is not None:
                     routes[first, second] = route
-                    break
                 else:
                     issues += (
                         issue(

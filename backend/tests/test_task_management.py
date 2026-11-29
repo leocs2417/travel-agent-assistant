@@ -16,7 +16,9 @@ from test_planning import MapFixture, ModelFixture
 from app.agent.planning import NodeEvent, plan_trip
 from app.config import Settings
 from app.domain.planning import (
+    ConstraintExtraction,
     DayDraft,
+    EffectiveConstraints,
     Itinerary,
     PlanningResult,
     Suggestions,
@@ -27,7 +29,7 @@ from app.domain.planning import (
 )
 from app.llm.client import ModelClient, ModelLimits, ModelTask
 from app.main import create_app
-from app.services.task_manager import Planner, TaskManager
+from app.services.task_manager import Planner, Reviser, TaskManager
 from app.state import ApplicationState
 from app.tool_resources import CumulativeLimits, ErrorCode, UsageLedger
 from app.tools.executor import ToolExecutor, ToolLimits
@@ -77,6 +79,19 @@ def fake_result(req: TravelRequirements) -> PlanningResult:
         days.append(schedule_day(draft, {"test": point}, {}, None))
     return PlanningResult(
         status="success",
+        constraints=EffectiveConstraints(
+            request=req,
+            dates=tuple(day.date for day in days),
+            extracted=ConstraintExtraction(
+                required_places=(),
+                avoided_places=(),
+                hard_needs=(),
+                extra_interests=(),
+                keywords=(),
+                hard_budget_cny=None,
+                conflict=False,
+            ),
+        ),
         itinerary=Itinerary(
             requirements=req,
             days=tuple(days),
@@ -125,6 +140,8 @@ class ControlledPlanner:
 def setup(
     tmp: Path,
     planner: Planner,
+    *,
+    reviser: Reviser | None = None,
     **settings: Any,
 ) -> tuple[FastAPI, UserStore, FixedClock]:
     users = UserStore(tmp / "users.json")
@@ -141,6 +158,7 @@ def setup(
         ),
         clock,
         planner=planner,
+        reviser=reviser,
     )
     return app, users, clock
 
@@ -445,18 +463,21 @@ async def test_replacement_cancel_failure_and_success(tmp_path: Path) -> None:
         planner.resume.set()
         identity = await submit(client)
         await finish(app, identity)
-        old = (await client.get(BASE + "/workspace")).json()["workspace"]
         manager = manager_for(app)
         current = next(iter(manager.state.workspaces.by_session.values()))
-        current.conversation = ("old context",)
-        current.undo_snapshot = current.itinerary
+        conversation = (manager.chat_message("assistant", "old context", "QUERY", 1),)
+        current.conversation = conversation
+        current.undo_snapshot = current.business
+        old = (await client.get(BASE + "/workspace")).json()["workspace"]
         denied = await client.post(
             BASE + "/agent/plan", headers=ORIGIN, json=PLAN | {"days": 2}
         )
         assert denied.status_code == 409
         planner.resume.clear()
         queued = await submit(client, days=2, confirm_replace=True)
-        assert (await client.get(BASE + "/workspace")).json()["workspace"] == old
+        assert (await client.get(BASE + "/workspace")).json()["workspace"] == old | {
+            "can_undo": False
+        }
         assert (
             await client.post(
                 BASE + f"/tasks/{queued}/cancel",
@@ -465,8 +486,7 @@ async def test_replacement_cancel_failure_and_success(tmp_path: Path) -> None:
         ).status_code == 200
         await finish(app, queued)
         assert (
-            current.conversation == ("old context",)
-            and current.undo_snapshot is not None
+            current.conversation == conversation and current.undo_snapshot is not None
         )
         planner.failure = True
         planner.resume.set()
@@ -477,8 +497,7 @@ async def test_replacement_cancel_failure_and_success(tmp_path: Path) -> None:
         assert "secret" not in str(result)
         assert (await client.get(BASE + "/workspace")).json()["workspace"] == old
         assert (
-            current.conversation == ("old context",)
-            and current.undo_snapshot is not None
+            current.conversation == conversation and current.undo_snapshot is not None
         )
         planner.failure = False
         newer = await submit(client, days=2, confirm_replace=True)

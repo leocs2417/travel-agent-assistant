@@ -69,6 +69,7 @@ export function PlanForm({
   hasWorkspace = false,
   onIntent,
   busy,
+  blocked,
   error,
   account,
   onLogout,
@@ -77,6 +78,7 @@ export function PlanForm({
   hasWorkspace?: boolean;
   onIntent?: (intent: PlanIntent) => void | Promise<void>;
   busy?: boolean;
+  blocked?: boolean;
   error?: string;
   account?: string;
   onLogout?: () => void;
@@ -102,7 +104,7 @@ export function PlanForm({
   const invalid = Object.keys(errors).length > 0;
 
   function submit(values: Requirements) {
-    if (!onIntent || busy) return;
+    if (!onIntent || busy || blocked) return;
     if (hasWorkspace) setPending(values);
     else onIntent(buildPlanIntent(values, false));
   }
@@ -325,10 +327,15 @@ export function PlanForm({
           <footer className="plan-actions">
             {preview && <span className="hint">合成预览 · 不发送规划请求</span>}
             {!onIntent && <span className="hint">规划服务尚未接入。</span>}
+            {blocked && (
+              <span className="hint" role="status">
+                请等待当前任务结束后再规划。
+              </span>
+            )}
             <Button
               ref={submitButton}
               type="submit"
-              disabled={!onIntent || busy}
+              disabled={!onIntent || busy || blocked}
             >
               {busy ? "正在提交…" : "生成行程"} <ArrowRight size={17} />
             </Button>
@@ -343,7 +350,8 @@ export function PlanForm({
             }
           }}
           onConfirm={() => {
-            if (pending) onIntent?.(buildPlanIntent(pending, true));
+            if (pending && !blocked && !busy)
+              onIntent?.(buildPlanIntent(pending, true));
           }}
         />
       </main>

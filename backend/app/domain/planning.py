@@ -197,6 +197,7 @@ class SemanticReview(Contract):
 class PlanningResult(Contract):
     status: Literal["success", "failed"]
     itinerary: Itinerary | None = None
+    constraints: EffectiveConstraints | None = None
     issues: tuple[ValidationIssue, ...] = ()
     failure_code: str | None = None
     repairs: int = 0
@@ -271,6 +272,8 @@ def schedule_day(
     pool: dict[str, POI],
     routes: dict[tuple[str, str], RouteResult],
     weather: WeatherDay | None,
+    *,
+    arrivals: dict[str, time] | None = None,
 ) -> DailyItinerary:
     now = datetime.combine(draft.date, time(draft.start_hour), BEIJING)
     items: list[ItineraryItem] = []
@@ -293,6 +296,10 @@ def schedule_day(
             end = now + timedelta(seconds=route.duration_seconds)
             transport.append(TransportSegment(route=route, start=now, end=end))
             now = end
+        if arrivals and visit.poi_id in arrivals:
+            now = max(
+                now, datetime.combine(draft.date, arrivals[visit.poi_id], BEIJING)
+            )
         add("visit", visit.minutes, pool[visit.poi_id])
         if visit.minutes >= 120 and index + 1 < len(draft.visits):
             add("rest", 15)
@@ -343,6 +350,8 @@ def draft_issues(
     draft: ItineraryDraft,
     constraints: EffectiveConstraints,
     pool: dict[str, POI],
+    *,
+    day_paces: dict[LocalDate, Pace] | None = None,
 ) -> tuple[ValidationIssue, ...]:
     issues: list[ValidationIssue] = []
     if tuple(day.date for day in draft.days) != constraints.dates:
@@ -352,7 +361,8 @@ def draft_issues(
     for day in draft.days:
         if (
             day.meal_after > len(day.visits)
-            or len(day.visits) > PACES[constraints.request.pace][1]
+            or len(day.visits)
+            > PACES[(day_paces or {}).get(day.date, constraints.request.pace)][1]
         ):
             issues.append(
                 issue(
@@ -413,6 +423,8 @@ def itinerary_issues(
     itinerary: Itinerary,
     constraints: EffectiveConstraints,
     advice: Suggestions,
+    *,
+    day_paces: dict[LocalDate, Pace] | None = None,
 ) -> tuple[ValidationIssue, ...]:
     issues = []
     if itinerary.requirements != constraints.request:
@@ -448,7 +460,9 @@ def itinerary_issues(
             key=lambda t: t[0],
         )
         cutoff = datetime.combine(
-            day.date, time(PACES[constraints.request.pace][2]), BEIJING
+            day.date,
+            time(PACES[(day_paces or {}).get(day.date, constraints.request.pace)][2]),
+            BEIJING,
         )
         visits = [x for x in day.items if x.poi is not None]
         meals = [x for x in day.items if x.kind == "meal"]

@@ -10,6 +10,14 @@ const stages: Record<string, string> = {
   finalize_itinerary: "计算时间和预算",
   validate_itinerary: "校验行程",
   repair_itinerary: "修正行程",
+  classify_intent: "正在理解你的需求",
+  answer_query: "正在查看当前行程",
+  resolve_scope: "正在确定调整范围",
+  revise_itinerary: "正在调整行程",
+  enrich_changes: "正在补充景点及交通信息",
+  validate_revision: "正在校验修改结果",
+  repair_revision: "正在修正行程",
+  finalize_revision: "正在整理修改结果",
 };
 export function TaskProgress({
   task,
@@ -24,17 +32,22 @@ export function TaskProgress({
   onCancel: () => void;
   planHref: string;
 }) {
+  const chat = task.task_type === "chat";
   const active = task.status === "RUNNING" || task.status === "PENDING";
   const title =
     task.status === "PENDING"
       ? "等待启动"
       : task.status === "RUNNING"
-        ? (stages[task.stage] ?? "正在生成")
+        ? (stages[task.stage] ?? (chat ? "正在处理请求" : "正在生成"))
         : task.status === "FAILED"
-          ? "生成失败"
+          ? chat
+            ? "处理失败"
+            : "生成失败"
           : task.status === "CANCELLED"
             ? "已取消"
-            : "行程已提交";
+            : chat
+              ? "正在同步对话"
+              : "行程已提交";
   return (
     <section className="task-bar" aria-label="任务进度">
       <div aria-live="polite">
@@ -47,10 +60,10 @@ export function TaskProgress({
       </div>
       {active && (
         <Button variant="outline" onClick={onCancel} disabled={busy}>
-          取消生成
+          {chat ? "取消任务" : "取消生成"}
         </Button>
       )}
-      {task.status === "FAILED" && (
+      {task.status === "FAILED" && !chat && (
         <Link href={planHref} className="text-link">
           重新规划
         </Link>

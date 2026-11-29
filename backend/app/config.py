@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     state_cleanup_interval_seconds: PositiveSeconds = 300
     agent_concurrency: Annotated[int, Field(ge=1, le=2)] = 2
     plan_timeout_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)] = 300
+    chat_timeout_seconds: Annotated[float, Field(gt=0, le=120, allow_inf_nan=False)] = (
+        120
+    )
     sse_heartbeat_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)] = 15
     task_event_capacity: Annotated[int, Field(ge=1, le=100)] = 100
     task_shutdown_timeout_seconds: Annotated[

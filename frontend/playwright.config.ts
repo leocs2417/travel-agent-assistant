@@ -2,6 +2,8 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./e2e",
+  // Browser scenarios share the offline FastAPI process and its peer rate limiter.
+  workers: 1,
   use: {
     baseURL: "http://localhost:3000",
     channel: process.env.PLAYWRIGHT_CHANNEL || undefined,

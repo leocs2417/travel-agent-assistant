@@ -84,10 +84,36 @@ export interface Budget {
   total_cny: string | null;
   unknown_categories: string[];
 }
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant" | "system";
+  kind: "QUERY" | "CLARIFY" | "UNSUPPORTED" | "MODIFY" | "UNDO";
+  content: string;
+  revision: number;
+  created_at: string;
+}
+export interface WorkspaceWarning {
+  code: string;
+  severity: "warning";
+  date: string | null;
+  suggestion: string;
+}
+
 export interface WorkspaceSnapshot {
   id: string;
   revision: number;
   requirements: Requirements;
+  conversation?: ChatMessage[];
+  can_undo?: boolean;
+  warnings?: WorkspaceWarning[];
+  constraints?: {
+    required_places: string[];
+    avoided_places: string[];
+    hard_needs: string[];
+    extra_interests: string[];
+    hard_budget_cny: string | null;
+    day_paces: Record<string, keyof typeof paceLabels>;
+  };
   itinerary: {
     requirements: Requirements;
     days: Day[];
@@ -103,7 +129,7 @@ export interface WorkspaceSnapshot {
 }
 export interface TaskSnapshot {
   task_id: string;
-  task_type: "generate";
+  task_type: "generate" | "chat";
   workspace_id: string | null;
   status: "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
   stage: string;

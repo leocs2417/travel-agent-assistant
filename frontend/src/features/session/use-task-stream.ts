@@ -41,7 +41,8 @@ export function useTaskStream(
       if (terminal(snapshot)) {
         source.close();
         useTaskStore.setState({ connection: "idle" });
-        if (snapshot.status === "SUCCEEDED") void refresh().catch(onError);
+        if (snapshot.status === "SUCCEEDED" || snapshot.task_type === "chat")
+          void refresh().catch(onError);
       }
     }
     function receive(event: MessageEvent<string>) {

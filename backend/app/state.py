@@ -10,8 +10,9 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from app.config import Settings
-from app.domain.planning import Itinerary, TravelRequirements
-from app.task_models import ErrorInfo, TaskEvent
+from app.domain.planning import Itinerary, TravelRequirements, ValidationIssue
+from app.domain.revision import RevisionConstraints
+from app.task_models import ChatMessage, ErrorInfo, TaskEvent, TaskType
 from app.users import User, UserConfigError, UserStore
 
 Clock = Callable[[], datetime]
@@ -55,6 +56,20 @@ class SessionStore:
             self.by_user.pop(session.user_id, None)
 
 
+@dataclass(frozen=True)
+class WorkspaceBusiness:
+    original_requirements: TravelRequirements
+    itinerary: Itinerary
+    constraints: RevisionConstraints
+    warnings: tuple[ValidationIssue, ...] = ()
+
+
+@dataclass(frozen=True)
+class ConversationEntry:
+    message: ChatMessage
+    use_as_context: bool = True
+
+
 @dataclass
 class Workspace:
     id: UUID
@@ -63,10 +78,18 @@ class Workspace:
     created_at: datetime
     expires_at: datetime
     revision: int = 0
-    itinerary: Itinerary | None = None
-    requirements: TravelRequirements | None = None
-    conversation: tuple[str, ...] = ()
-    undo_snapshot: Itinerary | None = None
+    business: WorkspaceBusiness | None = None
+    conversation: tuple[ConversationEntry, ...] = ()
+    undo_snapshot: WorkspaceBusiness | None = None
+    updated_at: datetime | None = None
+
+    @property
+    def itinerary(self) -> Itinerary | None:
+        return self.business.itinerary if self.business else None
+
+    @property
+    def requirements(self) -> TravelRequirements | None:
+        return self.business.constraints.request if self.business else None
 
 
 class WorkspaceStore:
@@ -117,6 +140,7 @@ class Task:
     sequence: int = 0
     events: deque[TaskEvent] = field(default_factory=lambda: deque(maxlen=100))
     changed: asyncio.Event = field(default_factory=asyncio.Event)
+    task_type: TaskType = "generate"
 
     def __post_init__(self) -> None:
         if (self.status in {"pending", "running"}) != (self.finished_at is None):

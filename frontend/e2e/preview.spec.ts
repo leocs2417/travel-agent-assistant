@@ -14,6 +14,7 @@ test("login validation, keyboard focus and password toggle", async ({
     "type",
     "text",
   );
+  await expect(page.getByLabel("密码", { exact: true })).toHaveValue("wrong");
   await page.getByLabel("用户名").fill("preview");
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page.locator("main").getByRole("alert")).toContainText(

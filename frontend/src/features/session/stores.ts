@@ -19,15 +19,24 @@ export const useWorkspaceStore = create<{
   loading: boolean;
 }>(() => ({ snapshot: null, loading: true }));
 
+export interface PendingChat {
+  taskId: string;
+  workspaceId: string;
+  revision: number;
+  message: string;
+  afterId: string | undefined;
+}
+
 export const useTaskStore = create<{
   task: TaskSnapshot | null;
+  pendingChat: PendingChat | null;
   connection: "idle" | "connecting" | "open" | "reconnecting";
-}>(() => ({ task: null, connection: "idle" }));
+}>(() => ({ task: null, pendingChat: null, connection: "idle" }));
 
 export function clearSession(expired: boolean) {
   useAuthStore.setState({ account: null, expired });
   useWorkspaceStore.setState({ snapshot: null, loading: false });
-  useTaskStore.setState({ task: null, connection: "idle" });
+  useTaskStore.setState({ task: null, pendingChat: null, connection: "idle" });
 }
 
 export function terminal(task: TaskSnapshot) {

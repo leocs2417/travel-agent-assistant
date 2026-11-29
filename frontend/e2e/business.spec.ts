@@ -107,16 +107,22 @@ test("browser to FastAPI, real Graph, SSE and atomic workspace", async ({
   await expect(page.getByText("连接中断，正在重连")).toHaveCount(0);
   await page.getByRole("link", { name: "规划", exact: true }).click();
   await prepare(page, "1");
-  const concurrent = page.waitForResponse(
-    (response) =>
-      response.url().endsWith(base + "/agent/plan") &&
-      response.request().method() === "POST",
-  );
-  await page.getByRole("button", { name: "生成行程", exact: true }).click();
-  expect((await concurrent).status()).toBe(409);
   await expect(
-    page.getByRole("alert").filter({ hasText: "当前账号已有规划任务" }),
-  ).toBeVisible();
+    page.getByRole("button", { name: "生成行程", exact: true }),
+  ).toBeDisabled();
+  await expect(page.getByText("请等待当前任务结束后再规划。")).toBeVisible();
+  const concurrent = await page.request.post(base + "/agent/plan", {
+    headers: { Origin: "http://localhost:3000" },
+    data: {
+      city: "大连",
+      days: 1,
+      departure: await page
+        .getByLabel("出发日期", { exact: true })
+        .inputValue(),
+    },
+  });
+  expect(concurrent.status()).toBe(409);
+  expect((await concurrent.json()).error.code).toBe("WORKSPACE_BUSY");
   await page.getByRole("link", { name: "行程", exact: true }).click();
   await expect(page.getByText("核对旅行需求", { exact: true })).toBeVisible();
   const authoritative = page.waitForResponse(
@@ -191,13 +197,18 @@ test("browser to FastAPI, real Graph, SSE and atomic workspace", async ({
   expect(
     (
       await request.post(
-        "http://127.0.0.1:8000/test-only/advance-session-clock",
+        "http://127.0.0.1:8000/test-only/expire-session/browser-test",
       )
     ).status(),
   ).toBe(204);
   await page.getByRole("link", { name: "行程", exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByText("会话已失效，请重新登录。")).toBeVisible();
+  expect(
+    (
+      await request.post("http://127.0.0.1:8000/test-only/reset-login-limit")
+    ).status(),
+  ).toBe(204);
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const denied = await page.request.post(base + "/auth/login", {
       headers: { origin: "http://localhost:3000" },
@@ -209,4 +220,9 @@ test("browser to FastAPI, real Graph, SSE and atomic workspace", async ({
   await expect(
     page.getByRole("alert").filter({ hasText: "登录尝试过多" }),
   ).toBeVisible();
+  expect(
+    (
+      await request.post("http://127.0.0.1:8000/test-only/reset-login-limit")
+    ).status(),
+  ).toBe(204);
 });

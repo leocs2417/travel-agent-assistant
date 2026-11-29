@@ -4,18 +4,40 @@ import asyncio
 import logging
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from time import monotonic
-from typing import Protocol, get_args
+from typing import Literal, Protocol, get_args
 from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
 from app.agent.planning import NodeEvent, plan_trip
+from app.agent.revision import revise_trip
 from app.domain.planning import IssueCode, PlanningResult, TravelRequirements
+from app.domain.revision import (
+    ConversationTurn,
+    IntentKind,
+    RevisionConstraints,
+    RevisionResult,
+)
 from app.llm.client import ModelClient, ModelLimits, ModelTask, OpenAITransport
-from app.state import ApplicationState, Session, Task, TaskStatus
-from app.task_models import ErrorInfo, EventName, PublicStatus, TaskEvent, TaskSnapshot
+from app.state import (
+    ApplicationState,
+    ConversationEntry,
+    Session,
+    Task,
+    TaskStatus,
+    Workspace,
+    WorkspaceBusiness,
+)
+from app.task_models import (
+    ChatMessage,
+    ErrorInfo,
+    EventName,
+    PublicStatus,
+    TaskEvent,
+    TaskSnapshot,
+)
 from app.tool_resources import AdapterError, ErrorCode
 from app.tool_settings import ToolSettings
 from app.tools.executor import ToolExecutor
@@ -38,6 +60,14 @@ STAGES = {
     "finalize_itinerary": "正在计算时间和预算",
     "validate_itinerary": "正在校验行程",
     "repair_itinerary": "正在修正行程",
+    "classify_intent": "正在理解您的请求",
+    "answer_query": "正在查阅当前行程",
+    "resolve_scope": "正在确定调整范围",
+    "revise_itinerary": "正在生成局部调整",
+    "enrich_changes": "正在核对景点和交通",
+    "validate_revision": "正在校验修改",
+    "repair_revision": "正在修正修改方案",
+    "finalize_revision": "正在整理修改结果",
 }
 GRAPH_FAILURES = {
     "DEPARTURE_IN_PAST",
@@ -46,6 +76,13 @@ GRAPH_FAILURES = {
     "INVALID_PLAN_DATA",
     "INVALID_REPAIR_DATES",
     "GRAPH_LIMIT_EXCEEDED",
+    "INVALID_MESSAGE",
+    "INVALID_BASELINE",
+    "INVALID_SCOPE",
+    "INVALID_REVISION_DATA",
+    "CONSTRAINT_CONFLICT",
+    "REVISION_VALIDATION_FAILED",
+    "NO_CHANGE",
     *get_args(IssueCode),
     *(item.value for item in ErrorCode),
 }
@@ -80,6 +117,42 @@ class Planner(Protocol):
     ) -> PlanningResult: ...
 
 
+@dataclass(frozen=True)
+class ChatInput:
+    message: str
+    business: WorkspaceBusiness
+    context: tuple[ConversationTurn, ...]
+
+
+class Reviser(Protocol):
+    async def __call__(
+        self,
+        chat: ChatInput,
+        *,
+        task_id: str,
+        user_id: str,
+        deadline: float,
+        progress: Callable[[NodeEvent], None],
+    ) -> RevisionResult: ...
+
+
+def conversation_context(workspace: Workspace) -> tuple[ConversationTurn, ...]:
+    turns: list[ConversationTurn] = []
+    for user, assistant in zip(workspace.conversation, workspace.conversation[1:]):
+        if (
+            user.use_as_context
+            and assistant.use_as_context
+            and user.message.role == "user"
+            and assistant.message.role == "assistant"
+        ):
+            turns.append(
+                ConversationTurn(
+                    user=user.message.content, assistant=assistant.message.content
+                )
+            )
+    return tuple(turns[-6:])
+
+
 class RealPlanner:
     """Lazy service assembly, shared resource ledgers, no mock fallback."""
 
@@ -96,18 +169,12 @@ class RealPlanner:
         deadline: float,
         progress: Callable[[NodeEvent], None],
     ) -> PlanningResult:
-        if self.runtime is None:
-            try:
-                settings = ToolSettings()
-                tools = ToolExecutor.real(settings)
-                model, limits, transport = ModelClient.real(settings)
-            except (ValidationError, ValueError):
-                return PlanningResult(
-                    status="failed", failure_code="SERVICE_NOT_CONFIGURED"
-                )
-            self.transport = transport
-            self.runtime = model, limits, tools
-        model, limits, tools = self.runtime
+        try:
+            model, limits, tools = self.services()
+        except (ValidationError, ValueError):
+            return PlanningResult(
+                status="failed", failure_code="SERVICE_NOT_CONFIGURED"
+            )
         return await plan_trip(
             requirements,
             task_id=task_id,
@@ -115,6 +182,43 @@ class RealPlanner:
             model_task=ModelTask(user_id, deadline, limits),
             tools=tools,
             progress=progress,
+        )
+
+    def services(self) -> tuple[ModelClient, ModelLimits, ToolExecutor]:
+        if self.runtime is None:
+            settings = ToolSettings()
+            tools = ToolExecutor.real(settings)
+            model, limits, self.transport = ModelClient.real(settings)
+            self.runtime = model, limits, tools
+        return self.runtime
+
+    async def revise(
+        self,
+        chat: ChatInput,
+        *,
+        task_id: str,
+        user_id: str,
+        deadline: float,
+        progress: Callable[[NodeEvent], None],
+    ) -> RevisionResult:
+        try:
+            model, limits, tools = self.services()
+        except (ValidationError, ValueError):
+            return RevisionResult(
+                kind="FAILED",
+                reply="服务配置尚未就绪",
+                failure_code="SERVICE_NOT_CONFIGURED",
+            )
+        return await revise_trip(
+            chat.business.itinerary,
+            chat.business.constraints,
+            chat.message,
+            task_id=task_id,
+            model=model,
+            model_task=ModelTask(user_id, deadline, limits),
+            tools=tools,
+            progress=progress,
+            context=chat.context,
         )
 
     async def close(self) -> None:
@@ -125,6 +229,7 @@ class RealPlanner:
 def snapshot(task: Task) -> TaskSnapshot:
     return TaskSnapshot(
         task_id=task.id,
+        task_type=task.task_type,
         status=STATUSES[task.status],
         workspace_id=task.workspace_id,
         stage=task.stage,
@@ -139,9 +244,18 @@ def snapshot(task: Task) -> TaskSnapshot:
 
 
 class TaskManager:
-    def __init__(self, state: ApplicationState, planner: Planner) -> None:
+    def __init__(
+        self, state: ApplicationState, planner: Planner, reviser: Reviser | None = None
+    ) -> None:
         self.state = state
         self.planner = planner
+        self.reviser = (
+            reviser
+            if reviser is not None
+            else planner.revise
+            if isinstance(planner, RealPlanner)
+            else None
+        )
         self.executions: dict[UUID, tuple[Task, asyncio.Task[None]]] = {}
         self.accepting = True
         state.on_workspace_clear = self.revoke_workspace
@@ -154,12 +268,7 @@ class TaskManager:
         request_id: str,
     ) -> Task:
         """Called with ApplicationState.lock held and current session verified."""
-        if not self.accepting:
-            raise TaskRejected(503, "SYSTEM_BUSY", "规划服务暂不可用", True)
-        if any(t.user_id == session.user_id for t, _ in self.executions.values()):
-            raise TaskRejected(409, "WORKSPACE_BUSY", "当前账号已有规划任务", True)
-        if len(self.executions) >= self.state.settings.agent_concurrency:
-            raise TaskRejected(503, "SYSTEM_BUSY", "规划服务繁忙，请稍后重试", True)
+        self.check_admission(session)
         workspace = self.state.workspaces.get(session)
         if (
             workspace is not None
@@ -167,6 +276,62 @@ class TaskManager:
             and not confirm_replace
         ):
             raise TaskRejected(409, "REVISION_CONFLICT", "请确认替换当前行程")
+        return self.start_task(session, workspace, requirements, request_id)
+
+    def is_busy(self, session: Session) -> bool:
+        return any(
+            task.user_id == session.user_id for task, _ in self.executions.values()
+        )
+
+    def check_admission(self, session: Session) -> None:
+        if not self.accepting:
+            raise TaskRejected(503, "SYSTEM_BUSY", "规划服务暂不可用", True)
+        if self.is_busy(session):
+            raise TaskRejected(409, "WORKSPACE_BUSY", "当前账号已有规划任务", True)
+        if len(self.executions) >= self.state.settings.agent_concurrency:
+            raise TaskRejected(503, "SYSTEM_BUSY", "规划服务繁忙，请稍后重试", True)
+
+    def submit_chat(
+        self, session: Session, message: str, revision: int, request_id: str
+    ) -> Task:
+        self.check_admission(session)
+        workspace = self.formal_workspace(session, revision)
+        business = workspace.business
+        assert business is not None
+        chat = ChatInput(
+            message,
+            WorkspaceBusiness(
+                business.original_requirements.model_copy(deep=True),
+                business.itinerary.model_copy(deep=True),
+                business.constraints.model_copy(deep=True),
+                business.warnings,
+            ),
+            conversation_context(workspace),
+        )
+        return self.start_task(session, workspace, chat, request_id)
+
+    def formal_workspace(self, session: Session, revision: int) -> Workspace:
+        workspace = self.state.workspaces.get(session)
+        if workspace is None or workspace.business is None:
+            raise TaskRejected(404, "WORKSPACE_NOT_FOUND", "暂无正式行程")
+        if workspace.revision != revision:
+            raise TaskRejected(
+                409, "REVISION_CONFLICT", "工作区版本已变化，请刷新", True
+            )
+        return workspace
+
+    def start_task(
+        self,
+        session: Session,
+        workspace: Workspace | None,
+        data: TravelRequirements | ChatInput,
+        request_id: str,
+    ) -> Task:
+        chat = isinstance(data, ChatInput)
+        settings = self.state.settings
+        budget = (
+            settings.chat_timeout_seconds if chat else settings.plan_timeout_seconds
+        )
         task = Task(
             uuid4(),
             session.user_id,
@@ -175,12 +340,13 @@ class TaskManager:
             "pending",
             self.state.clock(),
             workspace_revision=workspace.revision if workspace else None,
-            deadline=monotonic() + self.state.settings.plan_timeout_seconds,
+            deadline=monotonic() + budget,
+            task_type="chat" if chat else "generate",
             request_id=request_id,
             events=deque(maxlen=self.state.settings.task_event_capacity),
         )
         self.state.tasks.add(task)
-        worker = asyncio.create_task(self.execute(task, requirements))
+        worker = asyncio.create_task(self.execute(task, data))
         self.executions[task.id] = (task, worker)
         worker.add_done_callback(lambda done: self.completed(task, done))
         return task
@@ -222,7 +388,7 @@ class TaskManager:
             self.publish(task, "stage_changed")
         if (
             event.status == "finished"
-            and event.node == "validate_itinerary"
+            and event.node in {"validate_itinerary", "validate_revision"}
             and event.warnings
         ):
             task.message = "行程存在需要留意的提示"
@@ -245,6 +411,20 @@ class TaskManager:
             "REVISION_CONFLICT": "工作区已变化，未提交行程",
             "INTERNAL_ERROR": "规划失败，请稍后重试",
         }.get(code, "未能生成符合要求的行程")
+        if task.task_type == "chat":
+            message = {
+                "TIMEOUT": "对话任务超时，请重试",
+                "INTERNAL_ERROR": "对话任务失败，请稍后重试",
+                "BUDGET_UNVERIFIABLE": "部分费用未知，无法确认满足预算上限",
+                "BUDGET_EXCEEDED": "已知费用预计超出预算上限",
+                "MODEL_BUDGET_EXCEEDED": "对话模型调用预算已用完",
+                "TOOL_BUDGET_EXCEEDED": "本次修改的地图调用预算已用完",
+            }.get(
+                code,
+                "未能完成本次对话请求"
+                if code not in {"SERVICE_NOT_CONFIGURED", "REVISION_CONFLICT"}
+                else message,
+            )
         task.error = ErrorInfo(
             code=code,
             message=message,
@@ -267,7 +447,7 @@ class TaskManager:
             if task.session_id == session.id and task.status not in TERMINAL:
                 self.cancel(task)
 
-    async def execute(self, task: Task, requirements: TravelRequirements) -> None:
+    async def execute(self, task: Task, data: TravelRequirements | ChatInput) -> None:
         try:
             async with self.state.lock:
                 if task.status != "pending":
@@ -278,18 +458,40 @@ class TaskManager:
                 task.status = "running"
                 task.started_at = self.state.clock()
                 task.stage = "running"
-                task.message = "规划已开始"
+                task.message = (
+                    "对话任务已开始" if task.task_type == "chat" else "规划已开始"
+                )
                 self.publish(task, "task_started")
             async with asyncio.timeout(max(0, task.deadline - monotonic())):
-                result = await self.planner(
-                    requirements,
-                    task_id=str(task.id),
-                    user_id=str(task.user_id),
-                    deadline=task.deadline,
-                    progress=lambda event: self.progress(task, event),
-                )
+
+                def progress(event: NodeEvent) -> None:
+                    self.progress(task, event)
+
+                if isinstance(data, ChatInput):
+                    if self.reviser is None:
+                        result: PlanningResult | RevisionResult = RevisionResult(
+                            kind="FAILED",
+                            reply="对话服务配置尚未就绪",
+                            failure_code="SERVICE_NOT_CONFIGURED",
+                        )
+                    else:
+                        result = await self.reviser(
+                            data,
+                            task_id=str(task.id),
+                            user_id=str(task.user_id),
+                            deadline=task.deadline,
+                            progress=progress,
+                        )
+                else:
+                    result = await self.planner(
+                        data,
+                        task_id=str(task.id),
+                        user_id=str(task.user_id),
+                        deadline=task.deadline,
+                        progress=progress,
+                    )
                 async with self.state.lock:
-                    await self.commit(task, requirements, result)
+                    await self.commit(task, data, result)
         except asyncio.CancelledError:
             if task.status not in TERMINAL:
                 self.finish(task, "cancelled", "任务已取消", "task_cancelled")
@@ -314,8 +516,8 @@ class TaskManager:
     async def commit(
         self,
         task: Task,
-        requirements: TravelRequirements,
-        result: PlanningResult,
+        data: TravelRequirements | ChatInput,
+        result: PlanningResult | RevisionResult,
     ) -> None:
         await self.state.refresh()
         session = self.state.sessions.by_id.get(task.session_id)
@@ -330,39 +532,220 @@ class TaskManager:
             return
         task.tool_calls_used = result.tool_calls
         task.model_calls_used = result.model_calls
-        itinerary = result.itinerary
-        if (
-            result.status != "success"
-            or itinerary is None
-            or any(issue.severity == "blocking" for issue in result.issues)
-        ):
-            code = result.failure_code
-            if code not in GRAPH_FAILURES and code != "SERVICE_NOT_CONFIGURED":
-                code = "INTERNAL_ERROR"
-            self.fail(task, code or "INTERNAL_ERROR")
-            return
-        if itinerary.requirements != requirements:
-            self.fail(task, "INTERNAL_ERROR")
-            return
         workspace = self.state.workspaces.get(session)
         baseline = (workspace.id, workspace.revision) if workspace else (None, None)
         if baseline != (task.workspace_id, task.workspace_revision):
             self.fail(task, "REVISION_CONFLICT")
             return
+        if (
+            isinstance(data, ChatInput)
+            and isinstance(result, RevisionResult)
+            and workspace
+        ):
+            self.commit_chat(task, session, workspace, data, result)
+            return
+        if not isinstance(data, TravelRequirements) or not isinstance(
+            result, PlanningResult
+        ):
+            self.fail(task, "INTERNAL_ERROR")
+            return
+        itinerary, constraints = result.itinerary, result.constraints
+        if (
+            result.status != "success"
+            or itinerary is None
+            or constraints is None
+            or any(issue.severity == "blocking" for issue in result.issues)
+        ):
+            self.fail_graph_result(task, result.failure_code)
+            return
+        if (
+            itinerary.requirements != data
+            or constraints.request != data
+            or constraints.dates != tuple(day.date for day in itinerary.days)
+        ):
+            self.fail(task, "INTERNAL_ERROR")
+            return
+        business = WorkspaceBusiness(
+            data,
+            itinerary,
+            RevisionConstraints.model_validate(constraints.model_dump()),
+            tuple(issue for issue in result.issues if issue.severity == "warning"),
+        )
         if workspace is None:
             workspace = self.state.workspaces.create(
                 session,
                 self.state.clock(),
                 self.state.settings.workspace_idle_ttl_seconds,
             )
-        workspace.requirements = requirements
-        workspace.itinerary = itinerary
+        workspace.business = business
         workspace.conversation = ()
         workspace.undo_snapshot = None
         workspace.revision += 1
-        self.state.touch_workspace(workspace, session)
+        self.updated(workspace, session)
         task.workspace_id = workspace.id
         self.finish(task, "succeeded", "行程已提交", "task_succeeded")
+
+    def fail_graph_result(self, task: Task, code: str | None) -> None:
+        if code not in GRAPH_FAILURES and code != "SERVICE_NOT_CONFIGURED":
+            code = "INTERNAL_ERROR"
+        self.fail(task, code or "INTERNAL_ERROR")
+
+    def updated(self, workspace: Workspace, session: Session) -> None:
+        workspace.updated_at = self.state.clock()
+        self.state.touch_workspace(workspace, session)
+
+    def chat_message(
+        self,
+        role: Literal["user", "assistant", "system"],
+        content: str,
+        kind: IntentKind | Literal["UNDO"],
+        revision: int,
+    ) -> ConversationEntry:
+        return ConversationEntry(
+            ChatMessage(
+                id=uuid4(),
+                role=role,
+                content=content[:2000],
+                kind=kind,
+                revision=revision,
+                created_at=self.state.clock(),
+            )
+        )
+
+    def commit_chat(
+        self,
+        task: Task,
+        session: Session,
+        workspace: Workspace,
+        chat: ChatInput,
+        result: RevisionResult,
+    ) -> None:
+        if result.kind == "FAILED":
+            self.fail_graph_result(task, result.failure_code)
+            return
+        old = workspace.business
+        if (
+            old is None
+            or old != chat.business
+            or not result.reply.strip()
+            or result.failure_code
+            or any(
+                issue.severity == "blocking"
+                for issue in (*result.issues, *result.warnings)
+            )
+        ):
+            self.fail(task, "INTERNAL_ERROR")
+            return
+
+        candidate = old
+        revision = workspace.revision
+        undo = workspace.undo_snapshot
+        if result.kind == "MODIFY":
+            itinerary, requirements, constraints, scope = (
+                result.itinerary,
+                result.requirements,
+                result.constraints,
+                result.scope,
+            )
+            if (
+                itinerary is None
+                or requirements is None
+                or constraints is None
+                or scope is None
+                or itinerary.requirements != requirements
+                or constraints.request != requirements
+                or constraints.dates != old.constraints.dates
+                or tuple(day.date for day in itinerary.days) != constraints.dates
+                or not set(scope.dates).issubset(constraints.dates)
+                or any(
+                    getattr(requirements, name)
+                    != getattr(old.original_requirements, name)
+                    for name in ("city", "departure", "days", "travelers")
+                )
+                or any(
+                    before != after
+                    for before, after in zip(old.itinerary.days, itinerary.days)
+                    if before.date not in scope.dates
+                )
+            ):
+                self.fail(task, "INVALID_REVISION_DATA")
+                return
+            prior, revised = old.constraints.extracted, constraints.extracted
+            prior_cap, revised_cap = prior.hard_budget_cny, revised.hard_budget_cny
+            if (
+                revised.conflict
+                or (
+                    prior_cap is not None
+                    and (revised_cap is None or revised_cap > prior_cap)
+                )
+                or any(
+                    not set(getattr(prior, field)).issubset(getattr(revised, field))
+                    for field in ("required_places", "avoided_places", "hard_needs")
+                )
+            ):
+                self.fail(task, "INVALID_REVISION_DATA")
+                return
+            unaffected_warnings = tuple(
+                issue
+                for issue in old.warnings
+                if issue.date is not None and issue.date not in scope.dates
+            )
+            candidate = WorkspaceBusiness(
+                old.original_requirements,
+                itinerary,
+                constraints,
+                tuple(dict.fromkeys((*unaffected_warnings, *result.warnings))),
+            )
+            revision += 1
+            undo = old
+        elif (
+            result.itinerary is not None
+            or result.constraints is not None
+            or result.requirements is not None
+        ):
+            self.fail(task, "INVALID_REVISION_DATA")
+            return
+
+        conversation = (
+            *workspace.conversation,
+            self.chat_message("user", chat.message, result.kind, revision),
+            self.chat_message("assistant", result.reply, result.kind, revision),
+        )[-24:]
+        workspace.business = candidate
+        workspace.undo_snapshot = undo
+        workspace.revision = revision
+        workspace.conversation = conversation
+        self.updated(workspace, session)
+        self.finish(
+            task,
+            "succeeded",
+            "行程已提交" if result.kind == "MODIFY" else "回复已提交",
+            "task_succeeded",
+        )
+
+    def undo(self, session: Session, revision: int) -> Workspace:
+        workspace = self.formal_workspace(session, revision)
+        if self.is_busy(session):
+            raise TaskRejected(409, "WORKSPACE_BUSY", "当前工作区有运行中的任务", True)
+        previous = workspace.undo_snapshot
+        if previous is None:
+            raise TaskRejected(409, "UNDO_UNAVAILABLE", "没有可撤销的修改")
+        next_revision = revision + 1
+        conversation = tuple(
+            replace(entry, use_as_context=False)
+            if entry.message.revision == revision
+            else entry
+            for entry in workspace.conversation
+        )
+        event = self.chat_message(
+            "system", "已撤销最近一次行程修改。", "UNDO", next_revision
+        )
+        workspace.business = previous
+        workspace.undo_snapshot = None
+        workspace.revision = next_revision
+        workspace.conversation = (*conversation, event)[-24:]
+        self.updated(workspace, session)
+        return workspace
 
     async def close(self) -> None:
         async with self.state.lock:

@@ -1,11 +1,12 @@
 "use client";
 import Link from "next/link";
-import { useState, type ComponentType } from "react";
+import { useRef, useState, type ComponentType } from "react";
 import {
   CalendarDays,
   ChevronDown,
   Clock3,
   MapPin,
+  MessageCircle,
   Plus,
   Utensils,
   Wallet,
@@ -19,6 +20,8 @@ import type {
 } from "@/lib/contracts";
 import { paceLabels, transportLabels } from "@/lib/contracts";
 import { clock, cny, dayLabel } from "@/lib/presentation";
+import { Button } from "@/components/ui/button";
+import { ChatDrawer, UndoButton, type ChatActions } from "./chat-drawer";
 import { TaskProgress } from "./task-progress";
 
 export interface MapProps {
@@ -37,6 +40,7 @@ export function Workspace({
   error,
   busy,
   onClear,
+  chatActions,
   preview = false,
 }: {
   data: WorkspaceSnapshot | null;
@@ -49,8 +53,14 @@ export function Workspace({
   error?: string;
   busy?: boolean;
   onClear?: () => void;
+  chatActions?: ChatActions;
   preview?: boolean;
 }) {
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const chatOpen = !!data && openFor === data.id;
+  const active = task?.status === "PENDING" || task?.status === "RUNNING";
+  const workspaceBlocked = active || busy || chatActions?.needsRefresh;
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState<"list" | "map">("list");
@@ -60,11 +70,16 @@ export function Workspace({
   const day = itinerary?.days[activeIndex];
   const req = data?.requirements;
   const budget = itinerary?.budget;
-  const selectedPoi = day?.items.find((item) => item.poi?.id === selected)?.poi;
+  const retainedPoi = day?.items.find((item) => item.poi?.id === selected)?.poi;
   const visits =
     day?.items.flatMap((item) =>
       item.kind === "visit" && item.poi ? [item.poi] : [],
     ) ?? [];
+  const activePoi =
+    retainedPoi?.id ?? (selected ? (visits[0]?.id ?? null) : null);
+
+  const selectedPoi = visits.find((poi) => poi.id === activePoi);
+
   function choose(id: string, scroll = false) {
     setSelected(id);
     if (scroll && view === "list")
@@ -85,6 +100,16 @@ export function Workspace({
             {error}
           </p>
         )}
+        {!chatOpen && chatActions?.error && (
+          <p className="notice danger" role="alert">
+            {chatActions.error}
+          </p>
+        )}
+        {!chatOpen && data?.conversation?.at(-1)?.kind === "UNDO" && (
+          <p className="notice" role="status">
+            {data.conversation.at(-1)?.content}
+          </p>
+        )}
         {req && itinerary && (
           <header className="workspace-heading">
             <div>
@@ -98,18 +123,32 @@ export function Workspace({
               </p>
             </div>
             <div className="workspace-actions">
-              <Link className="button primary" href={path}>
-                <Plus size={18} />
-                新建行程
-              </Link>
+              {data && chatActions && (
+                <>
+                  <Button
+                    ref={opener}
+                    aria-haspopup="dialog"
+                    aria-expanded={chatOpen}
+                    onClick={() => setOpenFor(data.id)}
+                  >
+                    <MessageCircle size={17} aria-hidden /> AI 行程助手
+                  </Button>
+                  <UndoButton data={data} actions={chatActions} />
+                </>
+              )}
+              {workspaceBlocked ? (
+                <Button variant="outline" disabled>
+                  <Plus size={18} /> 新建行程
+                </Button>
+              ) : (
+                <Link className="button primary" href={path}>
+                  <Plus size={18} /> 新建行程
+                </Link>
+              )}
               {onClear && (
                 <button
                   className="button button-outline"
-                  disabled={
-                    busy ||
-                    task?.status === "RUNNING" ||
-                    task?.status === "PENDING"
-                  }
+                  disabled={workspaceBlocked}
                   onClick={() => {
                     if (window.confirm("清除当前行程？")) onClear();
                   }}
@@ -149,6 +188,9 @@ export function Workspace({
                   </div>
                 ))}
               </dl>
+              {req?.budget_cny && (
+                <p className="hint">预算目标 {cny(req.budget_cny)}</p>
+              )}
               <p className="hint">
                 人均已计小计 {cny(budget.known_subtotal_per_person_cny)} ·{" "}
                 {budget.lodging_nights} 晚／{budget.rooms} 间。不含城际往返。
@@ -159,22 +201,59 @@ export function Workspace({
             </details>
           </section>
         )}
-        {task && (
-          <TaskProgress
-            task={task}
-            busy={busy}
-            reconnecting={reconnecting}
-            onCancel={onCancel ?? (() => undefined)}
-            planHref={path}
-          />
-        )}
+        {data?.constraints &&
+          (data.constraints.required_places.length > 0 ||
+            data.constraints.avoided_places.length > 0 ||
+            data.constraints.hard_needs.length > 0 ||
+            data.constraints.hard_budget_cny !== null ||
+            Object.keys(data.constraints.day_paces).length > 0) && (
+            <details className="workspace-constraints">
+              <summary>当前行程约束</summary>
+              {data.constraints.required_places.length > 0 && (
+                <p>必去：{data.constraints.required_places.join("、")}</p>
+              )}
+              {data.constraints.avoided_places.length > 0 && (
+                <p>避开：{data.constraints.avoided_places.join("、")}</p>
+              )}
+              {data.constraints.hard_needs.map((need) => (
+                <p key={need}>{need}</p>
+              ))}
+              {data.constraints.hard_budget_cny !== null && (
+                <p>预算上限：{cny(data.constraints.hard_budget_cny)}</p>
+              )}
+              {Object.entries(data.constraints.day_paces).map(
+                ([date, pace]) => (
+                  <p key={date}>
+                    {dayLabel(date)}：{paceLabels[pace]}
+                  </p>
+                ),
+              )}
+            </details>
+          )}
+        {task &&
+          (task.task_type === "generate" ||
+            (!chatOpen && task.status !== "SUCCEEDED")) && (
+            <TaskProgress
+              task={task}
+              busy={busy}
+              reconnecting={reconnecting}
+              onCancel={onCancel ?? (() => undefined)}
+              planHref={path}
+            />
+          )}
         {!day || !itinerary || !budget ? (
           <section className="empty">
             <MapPin size={28} />
             <h1>暂无行程</h1>
-            <Link className="button primary" href={path}>
-              规划一次旅行
-            </Link>
+            {workspaceBlocked ? (
+              <Button variant="outline" disabled>
+                规划一次旅行
+              </Button>
+            ) : (
+              <Link className="button primary" href={path}>
+                规划一次旅行
+              </Link>
+            )}
           </section>
         ) : (
           <>
@@ -252,7 +331,7 @@ export function Workspace({
                           {poi ? (
                             <button
                               className="visit"
-                              aria-pressed={selected === poi.id}
+                              aria-pressed={activePoi === poi.id}
                               onClick={() => choose(poi.id)}
                             >
                               <span className="pin-number">
@@ -279,7 +358,7 @@ export function Workspace({
                               {clock(item.end)} 结束
                             </div>
                           )}
-                          {poi && selected === poi.id && (
+                          {poi && activePoi === poi.id && (
                             <p className="poi-detail">
                               {selectedPoi?.opening_hours ?? "开放时间未知"} ·
                               门票费用未知{" "}
@@ -304,7 +383,7 @@ export function Workspace({
                 {MapView ? (
                   <MapView
                     day={day}
-                    selected={selected}
+                    selected={activePoi}
                     onSelect={(id) => choose(id, true)}
                   />
                 ) : (
@@ -363,6 +442,22 @@ export function Workspace({
               </section>
             </div>
           </>
+        )}
+        {data && chatActions && (
+          <ChatDrawer
+            key={data.id}
+            data={data}
+            actions={chatActions}
+            open={chatOpen}
+            task={task}
+            reconnecting={reconnecting}
+            planHref={path}
+            onCancel={onCancel ?? (() => undefined)}
+            onClose={() => {
+              setOpenFor(null);
+              requestAnimationFrame(() => opener.current?.focus());
+            }}
+          />
         )}
       </main>
     </>

@@ -13,7 +13,13 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.auth import ApiError, router
 from app.config import Settings
-from app.services.task_manager import Planner, RealPlanner, TaskManager, TaskRejected
+from app.services.task_manager import (
+    Planner,
+    RealPlanner,
+    Reviser,
+    TaskManager,
+    TaskRejected,
+)
 from app.state import ApplicationState, Clock, utc_now
 from app.task_api import router as task_router
 from app.users import UserConfigError, hash_password
@@ -45,6 +51,7 @@ def create_app(
     clock: Clock = utc_now,
     *,
     planner: Planner | None = None,
+    reviser: Reviser | None = None,
 ) -> FastAPI:
     config = settings if settings is not None else Settings()
 
@@ -52,7 +59,9 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         state = ApplicationState(config, clock)
         app.state.application = state
-        manager = TaskManager(state, planner if planner is not None else RealPlanner())
+        manager = TaskManager(
+            state, planner if planner is not None else RealPlanner(), reviser
+        )
         app.state.task_manager = manager
         app.state.dummy_password_hash = await asyncio.to_thread(
             hash_password, token_urlsafe(32)

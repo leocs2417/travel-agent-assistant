@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Callable, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,12 +15,16 @@ from pydantic_settings import SettingsConfigDict
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import StreamingResponse
 from test_planning import MapFixture, ModelFixture
+from test_revision import PASS, RevisionModel, adapters, intent, patch
 
 from app.agent.planning import NodeEvent, plan_trip
+from app.agent.revision import revise_trip
 from app.config import Settings
 from app.domain.planning import BEIJING, PlanningResult, TravelRequirements
+from app.domain.revision import RevisionResult
 from app.llm.client import ModelClient, ModelLimits, ModelReply, ModelTask
 from app.main import create_app
+from app.services.task_manager import ChatInput, TaskManager
 from app.tool_resources import CumulativeLimits, ErrorCode, UsageLedger
 from app.tools.executor import ToolExecutor, ToolLimits
 from app.users import UserStore
@@ -27,14 +32,14 @@ from app.users import UserStore
 directory = TemporaryDirectory(prefix="travel-browser-test-")
 users = UserStore(Path(directory.name) / "users.json")
 users.add("browser-test", "synthetic-browser-password")
+users.add("browser-chat", "synthetic-browser-password")
 gates: dict[str, asyncio.Event] = {}
 cut_streams: set[str] = set()
 resume_cursors: dict[str, str] = {}
-offset = timedelta()
 
 
 def clock() -> datetime:
-    return datetime.now(UTC) + offset
+    return datetime.now(UTC)
 
 
 class BrowserMap(MapFixture):
@@ -103,6 +108,71 @@ async def run(
         gates.pop(task_id, None)
 
 
+async def revise(
+    chat: ChatInput,
+    *,
+    task_id: str,
+    user_id: str,
+    deadline: float,
+    progress: Callable[[NodeEvent], None],
+) -> RevisionResult:
+    gate = asyncio.Event()
+    gates[task_id] = gate
+    day = chat.business.itinerary.days[0]
+    ids = [item.poi.id for item in day.items if item.poi]
+    script: list[dict[str, Any] | str]
+    if "失败" in chat.message:
+        script = ["invalid output"]
+    elif "改成两人" in chat.message:
+        script = [intent(fixed_fields=["travelers"])]
+    elif chat.message == "调整一下":
+        script = [intent("CLARIFY", question="你想调整哪一天的行程？")]
+    elif "分钟" in chat.message:
+        minutes = 90 if "90" in chat.message else 75
+        classification = intent(
+            dates=[str(day.date)], requirements={"budget_cny": str(minutes * 10)}
+        )
+        proposal = patch(
+            ids[::-1] if minutes == 90 else ids, minutes=minutes, date=str(day.date)
+        )
+        script = [classification, proposal, PASS]
+    else:
+        script = [intent("QUERY", dates=[str(day.date)], query_topics=["visits"])]
+
+    class GatedRevision(RevisionModel):
+        async def complete(
+            self,
+            model: str,
+            messages: Sequence[ChatCompletionMessageParam],
+            schema: dict[str, Any] | None,
+            output_tokens: int,
+        ) -> ModelReply:
+            if (
+                schema is not None
+                and schema["title"] == "RevisionPatch"
+                and "暂停" in chat.message
+            ):
+                await gate.wait()
+            return await super().complete(model, messages, schema, output_tokens)
+
+    model, task, tools = adapters(GatedRevision(script), BrowserMap(weather=False))
+    task.user_id, task.deadline = user_id, deadline
+    try:
+        return await revise_trip(
+            chat.business.itinerary,
+            chat.business.constraints,
+            chat.message,
+            task_id=task_id,
+            model=model,
+            model_task=task,
+            tools=tools,
+            context=chat.context,
+            progress=progress,
+        )
+    finally:
+        gates.pop(task_id, None)
+
+
 class BrowserSettings(Settings):
     model_config = SettingsConfigDict(env_file=None)
 
@@ -116,6 +186,7 @@ app = create_app(
     ),
     clock,
     planner=run,
+    reviser=revise,
 )
 
 
@@ -124,10 +195,25 @@ async def release(task_id: str) -> None:
     gates[task_id].set()
 
 
-@app.post("/test-only/advance-session-clock", status_code=204)
-async def advance_clock() -> None:
-    global offset
-    offset += timedelta(days=2)
+@app.post("/test-only/reset-login-limit", status_code=204)
+async def reset_login_limit() -> None:
+    manager = cast(TaskManager, app.state.task_manager)
+    async with manager.state.lock:
+        manager.state.limiter.buckets.clear()
+
+
+@app.post("/test-only/expire-session/{username}", status_code=204)
+async def expire_session(username: str) -> None:
+    manager = cast(TaskManager, app.state.task_manager)
+    async with manager.state.lock:
+        users = await manager.state.refresh()
+        user = next(
+            account for account in users.values() if account.username == username
+        )
+        session = manager.state.sessions.by_user[user.id]
+        session = replace(session, expires_at=clock() - timedelta(seconds=1))
+        manager.state.sessions.by_id[session.id] = session
+        manager.state.sessions.by_user[session.user_id] = session
 
 
 @app.post("/test-only/disconnect/{task_id}", status_code=204)

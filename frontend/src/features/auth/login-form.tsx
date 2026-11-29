@@ -4,7 +4,7 @@ import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowRight, Eye, EyeOff, LoaderCircle } from "lucide-react";
 import Link from "next/link";
-import { useForm } from "react-hook-form";
+import { useController, useForm } from "react-hook-form";
 import { z } from "zod";
 import { Brand } from "@/components/app-header";
 import { ApiError } from "@/lib/api";
@@ -29,12 +29,15 @@ export function LoginForm({
   const [failure, setFailure] = useState("");
   const {
     register,
+    control,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<Credentials>({
     resolver: zodResolver(loginSchema),
     defaultValues: { username: "", password: "" },
   });
+
+  const { field: passwordField } = useController({ control, name: "password" });
 
   async function submit(credentials: Credentials) {
     if (!onLogin) return;
@@ -101,7 +104,7 @@ export function LoginForm({
                   aria-describedby={
                     errors.password ? "password-error" : undefined
                   }
-                  {...register("password")}
+                  {...passwordField}
                 />
                 <Button
                   variant="ghost"
