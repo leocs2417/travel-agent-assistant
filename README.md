@@ -1,6 +1,6 @@
 # Travel Agent Assistant
 
-Phase 4.4 人工评审结论为 PASS，Planning Graph 离线基线已冻结，等待 Phase 4.5 指令。前端仍为工程初始化页。
+Phase 4.5 人工评审结论为 PASS，TaskManager、规划 REST API、SSE 与工作区原子提交基线已冻结，等待 Phase 4.6 指令。
 
 - `frontend/` — Next.js App Router、TypeScript、Tailwind CSS 及测试
 - `backend/` — FastAPI、配置管理与测试
@@ -114,10 +114,30 @@ uv run --locked python -m scripts.manage_users reset-password alice
 
 ## Phase 4.4 Planning Graph
 
-后端入口为 `app.agent.planning.plan_trip`。调用方传入结构化旅行需求、任务 ID、已配置的模型和 ModelTask、ToolExecutor，可选订阅同步节点事件。模型和地图工具共用 ModelTask 的单调时钟截止点，使用各自预算。Graph 使用任务级内存 State，通过任务上下文在正常结束、取消和异常时清理 MCP 资源。Graph 不直接写入 WorkspaceStore。当前阶段仅使用合成数据运行，尚未接入业务 HTTP 接口或工作区提交。
+后端入口为 `app.agent.planning.plan_trip`。调用方传入结构化旅行需求、任务 ID、已配置的模型和 ModelTask、ToolExecutor，可选订阅同步节点事件。模型和地图工具共用 ModelTask 的单调时钟截止点，使用各自预算。Graph 使用任务级内存 State，通过任务上下文在正常结束、取消和异常时清理 MCP 资源。Graph 不直接写入 WorkspaceStore。Phase 4.5 通过 TaskManager 调用该入口。Graph 保持只返回待提交结果，由应用层负责写入。
 
 七个节点依次执行需求标准化、POI 检索、ID 草案、路线天气与建议补齐、时间费用计算、确定性与语义校验，以及按需局部修正。修正最多两轮，按日期保留未受影响的草案，复用可用路线；候选不足时可重新走预算内检索。Prompt 位于 `backend/app/agent/prompts/`。NodeEvent 只提供实际节点状态、计数和稳定错误代码。
 
 金额使用人民币 Decimal，餐饮及市内交通按人天，住宿按房间乘晚数，离线估算假设每房最多两人。门票等无来源价格保持未知，汇总区分已知估算小计和完整总额。硬预算无法验证时阻止交付。住宿建议需要已查验的地址依据；天气只按接口实际日期展示。
 
 在 `backend/` 运行 `uv run --locked pytest -q tests/test_planning.py`。1、3、7 天合成样本分别消耗 3/6、3/17、3/40 次模型/地图调用。首轮正常任务需要 3 次模型调用，有自由文本时多 1 次，两轮修正每轮最多再用 3 次，Phase 5 真实评估的候选预算为每任务最多 10 次模型业务调用，加 2 次由重试和格式修正共享的余量。Token 上限须按任务大小、序列化输入、输出上限、预留开销和供应商 Usage 调整。7 天合成样本三次请求在 Usage 缺失时累计预留 27,563（测试预留开销 100、输出上限 1,024）；代入 Phase 4.3-B 的每次开销 8,192 和输出上限 4,096，同一输入约需 61,055。建议用实测 Usage 校准预留后再定 10～12 次上限下的 Token 配置。比如按每次最大预留 24,000 则 12 次上界为 288,000，仅用于离线预算推导。实际运行环境配置保持原样。复杂 Schema、真实规划质量、硬约束识别、高德候选覆盖率及 Token 预算精度留待 Phase 5 验证。
+
+
+## Phase 4.5 规划任务接口
+
+使用现有 HttpOnly Cookie 登录。以下路径均在 `/api/v1` 下，通过前端同源代理访问。POST 和 DELETE 必须携带允许的 Origin。
+
+- `POST /agent/plan` 直接接收旅行需求字段（如 `{"city":"大连","departure":"YYYY-MM-DD","days":3}`）。已有正式行程时须同时提交布尔值 `confirm_replace: true`。接受后立即返回 HTTP 202、`task_id` 和 `PENDING`。
+- `GET /tasks/{task_id}` 查询状态、阶段、耗时所需的时间戳、调用统计和安全错误。其他用户或旧会话的任务返回 `TASK_NOT_FOUND`。
+- `POST /tasks/{task_id}/cancel` 返回取消快照。重复取消已取消的任务仍返回其快照，取消已成功或已失败任务返回 409。执行槽在协程实际退出、资源清理结束后释放，上游请求可能已发送。
+- `GET /workspace` 返回 `workspace` 和 `active_task`。首次生成期间前者为 null，后者用于刷新后恢复。替换生成期间仍可读旧行程。兼容已有 `id`、`revision`、`status`、`active_task_id` 字段。活动任务或其清理期间，`DELETE /workspace` 返回 409。
+- 规划、工作区及任务接口的错误在 `error` 对象中提供 `code`、`message`、`request_id` 和 `retryable`。已有认证接口仍使用原来的错误格式。
+
+`GET /tasks/{task_id}/events` 返回 `text/event-stream`。首次连接发送 `task_snapshot`；重连携带 `Last-Event-ID`，缓冲覆盖时补发，超窗时发快照。事件 `id` 等于 JSON 中的 `sequence`，心跳注释没有序号。终态结束流，SSE 断开不取消规划。收到成功事件后重新请求 `GET /workspace` 获取已原子提交的行程。
+
+单 Worker 下每账号仅一个执行槽，全局最多两个，满载直接拒绝。默认规划超时 300 秒，心跳 15 秒，单任务最多 100 个事件，终态元数据保留 30 分钟。退出、会话失效、账号变更及工作区过期会使活跃任务失去提交权限并取消。重启清空任务、会话和工作区。配置见 [环境模板](backend/.env.example)。
+
+真实服务配置缺失时，已接纳的任务以 `SERVICE_NOT_CONFIGURED` 终止。默认测试注入合成模型和地图服务。执行 `uv run --locked pytest -q tests/test_task_management.py` 可验证从 REST 到真实 Graph 编排、SSE 和正式工作区的离线链路。
+
+
+Phase 4.5 收尾复跑 80 项后端测试全部通过。既有本地 Next.js 同源代理验证覆盖 SSE 快照、心跳、取消事件与流结束。生产反代、真实服务端到端规划与已发出供应商请求的撤回能力仍待后续验证。本次收尾真实外部服务调用为 0。

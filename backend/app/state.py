@@ -1,14 +1,17 @@
 """Application-owned state. Coordinate mutations under ApplicationState.lock."""
 
 import asyncio
+from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from secrets import token_urlsafe
 from typing import Literal
 from uuid import UUID, uuid4
 
 from app.config import Settings
+from app.domain.planning import Itinerary, TravelRequirements
+from app.task_models import ErrorInfo, TaskEvent
 from app.users import User, UserConfigError, UserStore
 
 Clock = Callable[[], datetime]
@@ -60,6 +63,10 @@ class Workspace:
     created_at: datetime
     expires_at: datetime
     revision: int = 0
+    itinerary: Itinerary | None = None
+    requirements: TravelRequirements | None = None
+    conversation: tuple[str, ...] = ()
+    undo_snapshot: Itinerary | None = None
 
 
 class WorkspaceStore:
@@ -89,15 +96,27 @@ class WorkspaceStore:
         self.by_session.pop(session_id, None)
 
 
-@dataclass(frozen=True)
+@dataclass
 class Task:
     id: UUID
     user_id: UUID
     session_id: str
-    workspace_id: UUID
+    workspace_id: UUID | None
     status: TaskStatus
     created_at: datetime
     finished_at: datetime | None = None
+    workspace_revision: int | None = None
+    deadline: float = 0
+    request_id: str = ""
+    started_at: datetime | None = None
+    stage: str = "pending"
+    message: str = "任务已接受"
+    tool_calls_used: int = 0
+    model_calls_used: int = 0
+    error: ErrorInfo | None = None
+    sequence: int = 0
+    events: deque[TaskEvent] = field(default_factory=lambda: deque(maxlen=100))
+    changed: asyncio.Event = field(default_factory=asyncio.Event)
 
     def __post_init__(self) -> None:
         if (self.status in {"pending", "running"}) != (self.finished_at is None):
@@ -124,13 +143,15 @@ class TaskStore:
             return task
         return None
 
-    def active(self, session: Session, workspace: Workspace) -> Task | None:
+    def active(
+        self, session: Session, workspace: Workspace | None = None
+    ) -> Task | None:
         return next(
             (
                 task
                 for task in self._by_id.values()
-                if (task.user_id, task.session_id, task.workspace_id)
-                == (session.user_id, session.id, workspace.id)
+                if (task.user_id, task.session_id) == (session.user_id, session.id)
+                and (workspace is None or task.workspace_id == workspace.id)
                 and task.status in {"pending", "running"}
             ),
             None,
@@ -200,8 +221,11 @@ class ApplicationState:
         self.limiter = LoginLimiter(settings)
         self.lock = asyncio.Lock()
         self.password_slots = asyncio.Semaphore(2)
+        self.on_workspace_clear: Callable[[Session], None] | None = None
 
     def clear_workspace(self, session: Session) -> None:
+        if self.on_workspace_clear is not None:
+            self.on_workspace_clear(session)
         self.workspaces.remove(session.id)
         self.tasks.remove_session(session.id)
 

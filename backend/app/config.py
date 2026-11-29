@@ -19,6 +19,13 @@ class Settings(BaseSettings):
     workspace_idle_ttl_seconds: PositiveSeconds = 86400
     task_retention_seconds: PositiveSeconds = 1800
     state_cleanup_interval_seconds: PositiveSeconds = 300
+    agent_concurrency: Annotated[int, Field(ge=1, le=2)] = 2
+    plan_timeout_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)] = 300
+    sse_heartbeat_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)] = 15
+    task_event_capacity: Annotated[int, Field(ge=1, le=100)] = 100
+    task_shutdown_timeout_seconds: Annotated[
+        float, Field(gt=0, allow_inf_nan=False)
+    ] = 5
     environment: Literal["development", "production"] = "production"
     cookie_secure: bool | None = None
     allowed_origins: tuple[str, ...] = ("http://localhost:3000",)

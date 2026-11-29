@@ -13,7 +13,9 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.auth import ApiError, router
 from app.config import Settings
+from app.services.task_manager import Planner, RealPlanner, TaskManager, TaskRejected
 from app.state import ApplicationState, Clock, utc_now
+from app.task_api import router as task_router
 from app.users import UserConfigError, hash_password
 
 API_V1_PREFIX = "/api/v1"
@@ -38,13 +40,20 @@ async def cleanup_loop(state: ApplicationState) -> None:
                 await state.refresh()
 
 
-def create_app(settings: Settings | None = None, clock: Clock = utc_now) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    clock: Clock = utc_now,
+    *,
+    planner: Planner | None = None,
+) -> FastAPI:
     config = settings if settings is not None else Settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         state = ApplicationState(config, clock)
         app.state.application = state
+        manager = TaskManager(state, planner if planner is not None else RealPlanner())
+        app.state.task_manager = manager
         app.state.dummy_password_hash = await asyncio.to_thread(
             hash_password, token_urlsafe(32)
         )
@@ -53,6 +62,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utc_now) -> Fast
             yield
         finally:
             cleaner.cancel()
+            await manager.close()
             with suppress(asyncio.CancelledError):
                 await cleaner
             for session in list(state.sessions.by_id.values()):
@@ -68,16 +78,31 @@ def create_app(settings: Settings | None = None, clock: Clock = utc_now) -> Fast
             request_id=request_id,
             retryable=error.retryable,
         )
-        return JSONResponse(body.model_dump(), status_code=error.status)
+        data = body.model_dump()
+        if business_path(request):
+            if error.status == 401:
+                data["code"] = "UNAUTHENTICATED"
+            elif error.status == 422:
+                data["code"] = "VALIDATION_ERROR"
+            return JSONResponse({"error": data}, status_code=error.status)
+        return JSONResponse(data, status_code=error.status)
+
+    def business_path(request: Request) -> bool:
+        return request.url.path.startswith(
+            (
+                f"{API_V1_PREFIX}/workspace",
+                f"{API_V1_PREFIX}/tasks",
+                f"{API_V1_PREFIX}/agent",
+            )
+        )
 
     @application.middleware("http")
     async def apply_headers(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         request.state.request_id = uuid4().hex
-        protected = request.url.path.startswith(
-            (f"{API_V1_PREFIX}/auth", f"{API_V1_PREFIX}/workspace")
-        )
+        business = business_path(request)
+        protected = business or request.url.path.startswith(f"{API_V1_PREFIX}/auth")
         response: Response
         origins = request.headers.getlist("origin")
         if (
@@ -89,10 +114,23 @@ def create_app(settings: Settings | None = None, clock: Clock = utc_now) -> Fast
                 request, ApiError(403, "origin_forbidden", "请求来源不受信任")
             )
         else:
-            response = await call_next(request)
-        if protected:
+            try:
+                response = await call_next(request)
+            except Exception:
+                if not business:
+                    raise
+                response = error_response(
+                    request, ApiError(500, "INTERNAL_ERROR", "请求未能完成")
+                )
+        if protected and "Cache-Control" not in response.headers:
             response.headers["Cache-Control"] = "no-store"
         return response
+
+    @application.exception_handler(TaskRejected)
+    async def task_error(request: Request, error: TaskRejected) -> JSONResponse:
+        return error_response(
+            request, ApiError(error.status, error.code, error.message, error.retryable)
+        )
 
     @application.exception_handler(ApiError)
     async def application_error(request: Request, error: ApiError) -> JSONResponse:
@@ -127,6 +165,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utc_now) -> Fast
         return HealthResponse(status="ok")
 
     application.include_router(router, prefix=API_V1_PREFIX)
+    application.include_router(task_router, prefix=API_V1_PREFIX)
     return application
 
 

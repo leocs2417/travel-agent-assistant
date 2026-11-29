@@ -1,6 +1,6 @@
 import asyncio
 from dataclasses import dataclass
-from typing import Annotated, Literal, cast
+from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
@@ -32,13 +32,6 @@ class LoginRequest(BaseModel):
 class AccountResponse(BaseModel):
     id: UUID
     username: str
-
-
-class WorkspaceResponse(BaseModel):
-    status: Literal["empty"] = "empty"
-    id: UUID | None = None
-    revision: int | None = None
-    active_task_id: UUID | None = None
 
 
 def state_for(request: Request) -> ApplicationState:
@@ -142,34 +135,3 @@ async def me(request: Request) -> AccountResponse:
         users = await state.refresh()
         session = active_session(request, state)
         return account_for(users[session.user_id])
-
-
-@router.get("/workspace")
-async def workspace(request: Request) -> WorkspaceResponse:
-    state = state_for(request)
-    async with state.lock:
-        await state.refresh()
-        session = active_session(request, state)
-        current = state.workspaces.get(session)
-        if current is None:
-            return WorkspaceResponse()
-        state.touch_workspace(current, session)
-        task = state.tasks.active(session, current)
-        return WorkspaceResponse(
-            id=current.id,
-            revision=current.revision,
-            active_task_id=task.id if task else None,
-        )
-
-
-@router.delete("/workspace", status_code=204)
-async def delete_workspace(request: Request) -> Response:
-    state = state_for(request)
-    async with state.lock:
-        await state.refresh()
-        session = active_session(request, state)
-        current = state.workspaces.get(session)
-        if current is not None and state.tasks.active(session, current) is not None:
-            raise ApiError(409, "workspace_busy", "当前工作区有运行中的任务")
-        state.clear_workspace(session)
-    return Response(status_code=204)

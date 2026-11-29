@@ -61,6 +61,8 @@ def test_state_isolation_recovery_expiry_and_restart(tmp_path: Path) -> None:
                 "id": None,
                 "revision": None,
                 "active_task_id": None,
+                "workspace": None,
+                "active_task": None,
             }
         state = cast(ApplicationState, app.state.application)
         a_session = state.sessions.by_id[cast(str, alice.cookies.get(auth.COOKIE))]
