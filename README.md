@@ -10,7 +10,11 @@
 - `poc/` — [Phase 0 验证报告](poc/results/report.md) 和 [PoC 使用说明](poc/README.md)
 - [工程规范与开发计划](AGENTS.md)
 
-## 本地环境
+## Docker 运行
+
+推荐从仓库根目录执行 `docker compose up -d --build --wait`，访问 `http://localhost:3000/login`。健康检查为 `curl -fsS http://localhost:3000/api/health`。真实模型、高德业务和真实地图默认关闭。账号创建与导入、容器停止、服务器 HTTPS 配置、更新及回滚见 [Docker 部署指南](docs/DEPLOYMENT.md)。
+
+## 本机开发环境
 
 准备 Node.js 20.19+（20.x）或 22.12+、pnpm 9.6.0、Python 3.12 和 uv。前后端锁文件分别为 `frontend/pnpm-lock.yaml` 和 `backend/uv.lock`。后端的 `backend/.python-version` 选用 Python 3.12。若有 uv，可执行 `uv python install 3.12` 准备运行时。需要完全项目本地的工具链时，在仓库根目录执行以下命令。已有 `.tools/` 时，跳过创建和安装步骤，在每个新终端重新导出环境变量。
 
@@ -101,7 +105,7 @@ uv run --locked python -m scripts.manage_users reset-password alice
 
 登录、退出和会话检查分别使用 `POST /api/v1/auth/login`、`POST /api/v1/auth/logout` 和 `GET /api/v1/auth/me`。登录请求 JSON 包含 `username` 与 `password`。工作区接口为 `GET /api/v1/workspace` 和 `DELETE /api/v1/workspace`；未生成正式行程时返回空状态。状态变更请求（包括登录）须携带已配置的同源 Origin。本地默认允许 `http://localhost:3000`，应通过此域名访问开发前端。响应设置 `Cache-Control: no-store`。
 
-会话 Cookie 使用 HttpOnly、SameSite=Lax，路径为 `/api/v1`。复制本地环境模板会明确启用开发配置，允许 HTTP 下关闭 Secure。生产须启用 Secure，并明确设置 HTTPS 入口 Origin；默认环境为 production。启动 Uvicorn 时禁用代理 IP 头，登录限流按直接连接对端计数，反代后同一对端可能共享限额。
+会话 Cookie 使用 HttpOnly、SameSite=Lax，路径为 `/`，覆盖业务接口和根级地图代理。复制本地环境模板会明确启用开发配置，允许 HTTP 下关闭 Secure。生产须启用 Secure，并明确设置 HTTPS 入口 Origin；默认环境为 production。启动 Uvicorn 时禁用代理 IP 头，登录限流按直接连接对端计数，反代后同一对端可能共享限额。
 
 默认会话有效 24 小时，工作区空闲有效期 24 小时且不会超过会话，终态任务元数据保留 30 分钟。重新登录会替换同账号会话及旧状态；账号变更、退出和过期会撤销相应会话并清理关联状态。服务重启保留账号文件，清除内存会话、工作区、任务和限流计数。本阶段仅提供任务元数据存储。
 
@@ -154,7 +158,7 @@ Phase 4.5 收尾复跑 80 项后端测试全部通过。既有本地 Next.js 同
 
 `cd frontend && pnpm test:e2e` 会启动测试专用 FastAPI 入口，使用临时预置账号。测试实际经过认证、TaskManager、Planning Graph、SSE 和 Workspace，只有模型与 MCP 传输使用合成数据。浏览器地图 SDK 请求由 Playwright 拦截并在本地应答。构建后可执行 `pnpm exec playwright test -c playwright.production.config.ts` 验证生产预览门禁。
 
-高德地图默认关闭。待人工批准许可证、白名单域名、额度及真实验证后，再设置 `AMAP_MAP_ENABLED=1`、构建期 `NEXT_PUBLIC_AMAP_JS_API_KEY` 与仅服务端的 `AMAP_JS_SECURITY_CODE`。本地使用开发域名和同源代理，生产域名需单独登记并通过 HTTPS 部署。本阶段提供 Next.js 同源 `/api/v1/_AMapService` 代理，校验 Session 后仅将显式允许的 SDK 路径发往固定高德上游。采用 `/api/v1` 前缀以匹配后端 Cookie Path。SDK 实际所需路径及正式域名兼容性留待独立真实验证。Web 服务 Key 仍由后端单独管理。 [高德 JS API 安全密钥使用](https://lbs.amap.com/api/javascript-api-v2/guide/abc/jscode)
+高德地图默认关闭。待人工批准许可证、白名单域名、额度及真实验证后，再设置 `AMAP_MAP_ENABLED=1`、构建期 `NEXT_PUBLIC_AMAP_JS_API_KEY` 与仅服务端的 `AMAP_JS_SECURITY_CODE`。本地使用开发域名和同源代理，生产域名需单独登记并通过 HTTPS 部署。本阶段提供 Next.js 同源 `/_AMapService` 代理，校验 Session 后仅将显式允许的 SDK 路径发往固定高德上游。根级路径遵循 SDK 对固定前缀的要求。SDK 实际所需路径及正式域名兼容性留待独立真实验证。Web 服务 Key 仍由后端单独管理。 [高德 JS API 安全密钥使用](https://lbs.amap.com/api/javascript-api-v2/guide/abc/jscode)
 
 
 ### Phase 4.6 验收边界与后续验证
@@ -215,12 +219,22 @@ Chat 与首次规划共用并发限制、执行槽、资源台账及 SSE。Chat 
 
 ### 启动与停止
 
-后端（`backend/`，读取 `backend/.env`）：
+人工验收真实业务时，先在 `backend/` 导出真实开关与已验证预算（进程级，`.env` 长期文件不改），再启动后端：
 
 ```sh
-# 启动（前台）
+cd backend
+export TRAVEL_REAL_LLM_ENABLED=true TRAVEL_REAL_MCP_ENABLED=true \
+  TRAVEL_LLM_TASK_CALLS=8 TRAVEL_LLM_TASK_TOKENS=200000 \
+  TRAVEL_LLM_MAX_OUTPUT_TOKENS=4096 TRAVEL_LLM_INPUT_RESERVE_TOKENS=8192 \
+  TRAVEL_MCP_PLAN_CALLS=24 TRAVEL_MCP_SEARCH_CALLS=4 TRAVEL_MCP_REVISION_CALLS=12
 .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-proxy-headers
-# 停止：Ctrl+C；后台启动时 kill 对应进程
+```
+
+后端（离线模式，不导出上述变量直接启动）：
+
+```sh
+cd backend
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-proxy-headers
 ```
 
 前端（`frontend/`）：
