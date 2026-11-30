@@ -148,6 +148,25 @@ test("mobile handles one and seven days, long content and replanning", async ({
   await expect(nav.getByRole("button")).toHaveCount(1);
   await duration.selectOption("7");
   await expect(nav.getByRole("button")).toHaveCount(7);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const layout = await nav.evaluate((element) => {
+      const area = element.getBoundingClientRect();
+      const buttons = Array.from(element.querySelectorAll("button"), (button) =>
+        button.getBoundingClientRect(),
+      );
+      return {
+        rows: new Set(buttons.map((bounds) => bounds.top)).size,
+        withinNav: buttons.every(
+          (bounds) => bounds.left >= area.left && bounds.right <= area.right,
+        ),
+        overflows: element.scrollWidth > element.clientWidth,
+      };
+    });
+    expect(layout.rows).toBeGreaterThan(1);
+    expect(layout.withinNav).toBe(true);
+    expect(layout.overflows).toBe(false);
+  }
   const last = nav.getByRole("button", { name: /第 7 天/ });
   await last.focus();
   await page.keyboard.press("Enter");

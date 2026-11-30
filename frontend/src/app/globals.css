@@ -491,6 +491,10 @@ legend {
   border-radius: 8px;
   margin-bottom: 16px;
 }
+/* 工作台顶部：notice 与相邻元素统一保留 8px 呼吸；task-bar 底部维持 16px。 */
+main.workspace > .notice {
+  margin-bottom: 8px;
+}
 .day-nav,
 .view-switch {
   display: flex;
@@ -828,14 +832,20 @@ legend {
   max-width: 500px;
   margin-bottom: 16px;
 }
-.budget {
-  padding: 0 14px;
-}
+/* .budget {
+  padding: 0 14px 12px;
+} */
 .budget[open] {
   padding-bottom: 12px;
 }
 .budget summary {
   cursor: pointer;
+  min-height: 44px;
+}
+.budget dl,
+.budget > .hint,
+.budget > .notice {
+  margin-top: 4px;
 }
 .workspace-grid {
   align-items: start;
@@ -940,14 +950,14 @@ legend {
     grid-column: 1 / -1;
   }
   .day-nav {
-    flex-wrap: nowrap;
-    overflow-x: auto;
     padding: 4px;
-    scroll-padding-inline: 4px;
   }
   .day-nav button {
-    flex: 0 0 auto;
+    padding-inline: 10px;
     white-space: nowrap;
+  }
+  .day-nav button span {
+    margin-left: 6px;
   }
 }
 
