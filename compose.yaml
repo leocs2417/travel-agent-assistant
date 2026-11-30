@@ -1,0 +1,45 @@
+name: travel-agent-assistant
+
+services:
+  backend:
+    build: ./backend
+    env_file:
+      - path: ${TRAVEL_BACKEND_ENV_FILE:-./backend/.env}
+        required: false
+    environment:
+      TRAVEL_USERS_CONFIG_PATH: /app/runtime/users.json
+      TRAVEL_ENVIRONMENT: ${TRAVEL_DOCKER_ENVIRONMENT:-development}
+      TRAVEL_COOKIE_SECURE: ${TRAVEL_DOCKER_COOKIE_SECURE:-false}
+      TRAVEL_ALLOWED_ORIGINS: '${TRAVEL_DOCKER_ALLOWED_ORIGINS:-["http://localhost:3000"]}'
+      TRAVEL_REAL_LLM_ENABLED: ${TRAVEL_DOCKER_REAL_LLM_ENABLED:-false}
+      TRAVEL_REAL_MCP_ENABLED: ${TRAVEL_DOCKER_REAL_MCP_ENABLED:-false}
+    volumes:
+      - accounts:/app/runtime
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      additional_contexts:
+        city_data: ./backend/app/domain/data
+      args:
+        NEXT_PUBLIC_AMAP_JS_API_KEY: ${NEXT_PUBLIC_AMAP_JS_API_KEY:-}
+    environment:
+      BACKEND_ORIGIN: http://backend:8000
+      AMAP_MAP_ENABLED: ${AMAP_MAP_ENABLED:-0}
+      NEXT_PUBLIC_AMAP_JS_API_KEY: ${NEXT_PUBLIC_AMAP_JS_API_KEY:-}
+      AMAP_JS_SECURITY_CODE: ${AMAP_JS_SECURITY_CODE:-}
+    ports:
+      - "${TRAVEL_BIND_IP:-127.0.0.1}:${TRAVEL_FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  accounts:
