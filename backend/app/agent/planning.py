@@ -130,6 +130,7 @@ class PlanningState(BaseModel):
     weather_attempted: bool = False
     draft: ItineraryDraft | None = None
     suggestions: Suggestions | None = None
+    refresh_suggestions: bool = False
     itinerary: Itinerary | None = None
     issues: tuple[ValidationIssue, ...] = ()
     warnings: tuple[ValidationIssue, ...] = ()
@@ -497,10 +498,7 @@ class PlanningNodes:
         if issues:
             return {"issues": issues, "routes": routes, "itinerary": None}
         advice = state.suggestions
-        if advice is None or (
-            advice.accommodation
-            and advice.accommodation.nearby_poi_id not in active_ids
-        ):
+        if advice is None or state.refresh_suggestions:
             advice = await self.ask(
                 "suggestions",
                 {
@@ -529,7 +527,11 @@ class PlanningNodes:
         )
         if advice.accommodation:
             anchor = state.pool.get(advice.accommodation.nearby_poi_id)
-            if anchor is None or advice.accommodation.area not in anchor.address:
+            if (
+                anchor is None
+                or anchor.id not in active_ids
+                or advice.accommodation.area not in anchor.address
+            ):
                 advice = advice.model_copy(update={"accommodation": None})
         return {
             "issues": (),
@@ -537,6 +539,7 @@ class PlanningNodes:
             "weather": weather,
             "weather_attempted": True,
             "suggestions": advice,
+            "refresh_suggestions": False,
             "itinerary": None,
         }
 
@@ -595,6 +598,7 @@ class PlanningNodes:
 
     async def validate_itinerary(self, state: PlanningState) -> Update:
         issues = state.issues
+        refresh_suggestions = False
         if state.itinerary is not None:
             c, advice = state.constraints, state.suggestions
             assert c is not None and advice is not None
@@ -608,6 +612,7 @@ class PlanningNodes:
                     },
                     SemanticReview,
                 )
+                refresh_suggestions = not verdict.advice_in_scope
                 hard_failed = bool(
                     c.extracted.hard_needs or c.request.notes.strip()
                 ) and (not verdict.hard_needs_satisfied)
@@ -647,7 +652,7 @@ class PlanningNodes:
                         state, blocking_issues[0].code, issues=issues + state.warnings
                     ),
                 }
-            return {"issues": issues}
+            return {"issues": issues, "refresh_suggestions": refresh_suggestions}
         assert state.itinerary is not None
         return {
             "issues": issues,
@@ -724,9 +729,6 @@ class PlanningNodes:
             "issues": (),
             "warnings": (),
             "itinerary": None,
-            "suggestions": None
-            if any(i.code == "SEMANTIC" for i in blocking)
-            else state.suggestions,
         }
 
 

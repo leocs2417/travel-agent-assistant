@@ -43,6 +43,19 @@ class Observation:
             "pilot": pilot,
         }
         log.info("task diagnostics %s", json.dumps(summary, ensure_ascii=False))
+        if failure == "MODEL_BUDGET_EXCEEDED":
+            log.warning(
+                "model budget exhausted: task_id=%s attempts_by_node=%s counts=%s",
+                self.task_id,
+                dict(
+                    Counter(
+                        str(event.get("graph_node"))
+                        for event in self.events
+                        if event.get("kind") == "llm_attempt"
+                    )
+                ),
+                dict(self.counts),
+            )
         if directory is None:
             return
         temporary: Path | None = None

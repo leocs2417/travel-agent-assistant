@@ -717,3 +717,56 @@ async def test_planning_omits_english_only_optional_advice() -> None:
     assert result.itinerary.notices == ("出发前核对营业时间。",)
     assert result.itinerary.budget.meals_total_cny == Decimal("50")
     assert len(model.calls) == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("failure", "suggestion_calls"),
+    [("arrangement_reasonable", 1), ("advice_in_scope", 2)],
+)
+async def test_planning_reuses_advice_for_schedule_only_repairs(
+    failure: str, suggestion_calls: int
+) -> None:
+    class RepairReview(ModelFixture):
+        async def complete(
+            self,
+            model: str,
+            messages: Sequence[ChatCompletionMessageParam],
+            schema: dict[str, Any] | None,
+            output_tokens: int,
+        ) -> ModelReply:
+            response = await super().complete(model, messages, schema, output_tokens)
+            if schema and schema["title"] == "ItineraryDraft":
+                args = self.calls[-1][1]
+                draft = json.loads(response.text or "{}")
+                ids = [
+                    poi["id"]
+                    for poi in args["verified_pois"]
+                    if poi["id"] not in args["excluded_ids"]
+                ]
+                for index, day in enumerate(draft["days"]):
+                    day["visits"] = [
+                        {"poi_id": identity, "minutes": 45}
+                        for identity in ids[index * 4 : index * 4 + 4]
+                    ]
+                return ModelReply(json.dumps(draft))
+            if schema and schema["title"] == "SemanticReview":
+                count = sum(kind == "SemanticReview" for kind, _ in self.calls)
+                if count <= (2 if failure == "arrangement_reasonable" else 1):
+                    return ModelReply(
+                        json.dumps(json.loads(response.text or "{}") | {failure: False})
+                    )
+            return response
+
+    model = RepairReview()
+    result = await run(
+        request(days=3, interests=("购物",), pace="packed"),
+        model,
+        MapFixture(),
+        max_model=8,
+    )
+    assert result.status == "success" and result.itinerary is not None, (
+        result.failure_code
+    )
+    assert sum(kind == "Suggestions" for kind, _ in model.calls) == suggestion_calls
+    assert len(model.calls) == (7 if failure == "arrangement_reasonable" else 6)
