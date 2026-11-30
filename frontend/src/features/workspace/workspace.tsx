@@ -5,6 +5,7 @@ import {
   CalendarDays,
   ChevronDown,
   Clock3,
+  LoaderCircle,
   MapPin,
   MessageCircle,
   Plus,
@@ -60,6 +61,7 @@ export function Workspace({
   const opener = useRef<HTMLButtonElement>(null);
   const chatOpen = !!data && openFor === data.id;
   const active = task?.status === "PENDING" || task?.status === "RUNNING";
+  const generating = active && task?.task_type === "generate";
   const workspaceBlocked = active || busy || chatActions?.needsRefresh;
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
@@ -256,7 +258,17 @@ export function Workspace({
               planHref={path}
             />
           )}
-        {!day || !itinerary || !budget ? (
+        {(!day || !itinerary || !budget) && generating ? (
+          <section className="empty" aria-labelledby="generating-itinerary">
+            <LoaderCircle
+              size={28}
+              className="motion-safe:animate-spin"
+              aria-hidden
+            />
+            <h1 id="generating-itinerary">正在生成行程</h1>
+            <p className="hint">行程生成后会自动显示在这里。当前进度见上方。</p>
+          </section>
+        ) : !day || !itinerary || !budget ? (
           <section className="empty">
             <MapPin size={28} />
             <h1>暂无行程</h1>

@@ -347,7 +347,11 @@ export function SessionPage({
   if (!ready || loading || (page === "login" && account && !error))
     return (
       <main id="main" className="shell empty" role="status">
-        正在读取会话…
+        {page === "workspace" &&
+        task?.task_type === "generate" &&
+        !terminal(task)
+          ? "正在生成行程…"
+          : "正在读取会话…"}
       </main>
     );
   if (page === "login" && !account)

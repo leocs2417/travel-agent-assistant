@@ -8,7 +8,7 @@ test("displays healthy status after the local proxy calls FastAPI", async ({
   );
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Travel Agent Assistant" }),
+    page.getByRole("heading", { name: "智能旅行助手" }),
   ).toBeVisible();
   const response = await health;
   expect(response.status()).toBe(200);

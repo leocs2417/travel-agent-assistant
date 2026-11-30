@@ -193,6 +193,9 @@ legend {
   background: var(--primary);
   color: white;
 }
+.brand-icon {
+  background: url("/brand-icon.svg") center / contain no-repeat;
+}
 .app-header {
   background: var(--surface);
   border-bottom: 1px solid var(--border);

@@ -3,7 +3,10 @@ import type { ReactNode } from "react";
 import { GeistSans } from "geist/font/sans";
 import "./globals.css";
 
-export const metadata: Metadata = { title: "Travel Agent Assistant" };
+export const metadata: Metadata = {
+  title: "智能旅行助手",
+  icons: { icon: "/brand-icon.svg" },
+};
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

@@ -33,7 +33,7 @@ export default function Home() {
 
   return (
     <main className="mx-auto max-w-2xl p-8">
-      <h1 className="text-2xl font-semibold">Travel Agent Assistant</h1>
+      <h1 className="text-2xl font-semibold">智能旅行助手</h1>
       <p role="status" className="mt-4">
         {messages[status]}
       </p>

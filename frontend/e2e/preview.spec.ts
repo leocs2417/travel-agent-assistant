@@ -5,6 +5,12 @@ test("login validation, keyboard focus and password toggle", async ({
   page,
 }) => {
   await page.goto("/login?preview=1");
+  await expect(page).toHaveTitle("智能旅行助手");
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
+    "href",
+    "/brand-icon.svg",
+  );
+  await expect(page.getByText("智能旅行助手", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page.getByText("请输入用户名")).toBeVisible();
   await page.getByLabel("密码", { exact: true }).fill("wrong");

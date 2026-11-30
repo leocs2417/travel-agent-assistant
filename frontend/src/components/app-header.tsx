@@ -1,16 +1,14 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, Compass, LogOut } from "lucide-react";
+import { ChevronDown, LogOut } from "lucide-react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 
 export function Brand() {
   return (
     <span className="brand">
-      <span className="brand-icon">
-        <Compass size={19} aria-hidden />
-      </span>
-      Travel Agent Assistant
+      <span className="brand-icon" aria-hidden />
+      智能旅行助手
     </span>
   );
 }
@@ -29,10 +27,7 @@ export function AppHeader({
   return (
     <header className="app-header">
       <div className="shell header-inner">
-        <Link
-          href={"/workspace" + query}
-          aria-label="Travel Agent Assistant 工作台"
-        >
+        <Link href={"/workspace" + query} aria-label="智能旅行助手工作台">
           <Brand />
         </Link>
         <nav aria-label="主要导航" className="header-nav">

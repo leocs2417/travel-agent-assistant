@@ -97,6 +97,10 @@ test("browser to FastAPI, real Graph, SSE and atomic workspace", async ({
   const id = await submit(page);
   await expect(page).toHaveURL(/\/workspace$/);
   await expect(page.getByText("核对旅行需求", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "正在生成行程" }),
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "暂无行程" })).toHaveCount(0);
   expect(
     (
       await request.post("http://127.0.0.1:8000/test-only/disconnect/" + id)
