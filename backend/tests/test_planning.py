@@ -368,6 +368,72 @@ async def test_invalid_ids_cannot_reach_routes_and_are_repaired() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("shape", "accepted"),
+    [
+        ("echo", True),
+        ("changed", False),
+        ("duplicate", False),
+        ("missing", False),
+        ("foreign", False),
+    ],
+)
+async def test_repair_date_scope_is_verified_before_merge(
+    shape: str, accepted: bool
+) -> None:
+    class RepairModel(ModelFixture):
+        original: list[dict[str, Any]]
+
+        async def complete(
+            self,
+            model: str,
+            messages: Sequence[ChatCompletionMessageParam],
+            schema: dict[str, Any] | None,
+            output_tokens: int,
+        ) -> ModelReply:
+            reply = await super().complete(model, messages, schema, output_tokens)
+            if not schema or schema["title"] != "ItineraryDraft":
+                return reply
+            days = json.loads(reply.text or "{}")["days"]
+            data = self.calls[-1][1]
+            if data["previous_draft"] is None:
+                self.original = days
+                return reply
+            assert [day["date"] for day in data["previous_draft"]["days"]] == data[
+                "dates"
+            ]
+            preserved = self.original[1]
+            replacement = days[0]
+            submitted = {
+                "echo": [preserved, replacement],
+                "changed": [preserved | {"theme": "越界修改"}, replacement],
+                "duplicate": [replacement, replacement],
+                "missing": [preserved],
+                "foreign": [replacement | {"date": "2099-01-01"}],
+            }[shape]
+            return ModelReply(json.dumps({"days": submitted}))
+
+    model = RepairModel()
+    model.bad_drafts = 1
+    result = await run(request(2), model, MapFixture())
+    if accepted:
+        assert result.status == "success" and result.itinerary
+        assert [day.date for day in result.itinerary.days] == [
+            TODAY,
+            TODAY + timedelta(days=1),
+        ]
+        second = result.itinerary.days[1]
+        assert [item.poi.id for item in second.items if item.poi] == [
+            visit["poi_id"] for visit in model.original[1]["visits"]
+        ]
+    else:
+        assert result.failure_code == "INVALID_REPAIR_DATES"
+        assert result.itinerary is None
+    assert result.repairs == 1
+    assert sum(kind == "ItineraryDraft" for kind, _ in model.calls) == 2
+
+
+@pytest.mark.asyncio
 async def test_time_conflict_repair_reuses_routes() -> None:
     model = ModelFixture()
     model.long_drafts = 1
@@ -618,3 +684,36 @@ async def test_planning_semantic_explanation_length(size: int) -> None:
             "合" * size
         ]
     assert result.format_repairs == 0
+
+
+@pytest.mark.asyncio
+async def test_planning_omits_english_only_optional_advice() -> None:
+    class MixedLanguageModel(ModelFixture):
+        async def complete(
+            self,
+            model: str,
+            messages: Sequence[ChatCompletionMessageParam],
+            schema: dict[str, Any] | None,
+            output_tokens: int,
+        ) -> ModelReply:
+            reply = await super().complete(model, messages, schema, output_tokens)
+            if not schema or schema["title"] != "Suggestions":
+                return reply
+            data = json.loads(reply.text or "{}")
+            data["food"] = [
+                {"dish": "合成小吃", "reason": "适合作为午餐（Lunch）"},
+                {"dish": "Sample dumplings", "reason": "当地小吃"},
+                {"dish": "另一道菜", "reason": "A local specialty"},
+            ]
+            data["notices"] = ["出发前核对营业时间。", "Check opening hours."]
+            return ModelReply(json.dumps(data))
+
+    model = MixedLanguageModel()
+    result = await run(request(1), model, MapFixture(), max_model=3)
+    assert result.status == "success" and result.itinerary
+    assert [(item.dish, item.reason) for item in result.itinerary.food] == [
+        ("合成小吃", "适合作为午餐（Lunch）")
+    ]
+    assert result.itinerary.notices == ("出发前核对营业时间。",)
+    assert result.itinerary.budget.meals_total_cny == Decimal("50")
+    assert len(model.calls) == 3

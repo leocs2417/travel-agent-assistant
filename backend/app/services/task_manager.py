@@ -465,6 +465,7 @@ class TaskManager:
             "SERVICE_NOT_CONFIGURED": "规划服务配置尚未就绪",
             "REVISION_CONFLICT": "工作区已变化，未提交行程",
             "INTERNAL_ERROR": "规划失败，请稍后重试",
+            "INVALID_REPAIR_DATES": "行程修正时日期不一致，未能保存行程。",
             "OPENING_CONFLICT": "游览时间与景点营业时段冲突，未能完成行程调整",
             "PILOT_STOPPED": "先导任务结果超出授权范围，已停止",
         }.get(code, "未能生成符合要求的行程")

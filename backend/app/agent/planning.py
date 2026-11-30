@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable, Coroutine
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
@@ -38,7 +39,7 @@ from app.domain.planning import (
     valid_poi,
 )
 from app.llm.client import ModelClient, ModelTask
-from app.observation import graph_node, node_event
+from app.observation import graph_node, node_event, record
 from app.tool_resources import AdapterError, ErrorCode, remaining
 from app.tools.executor import DomainTools, ToolExecutor
 from app.tools.models import POI, POICandidate, RouteResult, WeatherForecast
@@ -56,6 +57,7 @@ UNAVAILABLE = {
 }
 NO_REPAIR = {"FIXED_CONDITIONS", "BUDGET_UNVERIFIABLE", "BUDGET_SUM"}
 MAX_REPAIRS = 2
+HAN_CHARACTER = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -439,7 +441,13 @@ class PlanningNodes:
                 "verified_pois": self.pool_input(state),
                 "excluded_ids": sorted(excluded or set()),
                 "issues": [i.model_dump(mode="json") for i in state.issues],
-                "previous_draft": state.draft.model_dump(mode="json")
+                "previous_draft": {
+                    "days": [
+                        day.model_dump(mode="json")
+                        for day in state.draft.days
+                        if day.date in dates
+                    ]
+                }
                 if state.draft
                 else None,
             },
@@ -505,6 +513,20 @@ class PlanningNodes:
                 },
                 Suggestions,
             )
+        # Optional advice can be omitted without affecting the validated itinerary.
+        advice = advice.model_copy(
+            update={
+                "food": tuple(
+                    item
+                    for item in advice.food
+                    if HAN_CHARACTER.search(item.dish)
+                    and HAN_CHARACTER.search(item.reason)
+                ),
+                "notices": tuple(
+                    note for note in advice.notices if HAN_CHARACTER.search(note)
+                ),
+            }
+        )
         if advice.accommodation:
             anchor = state.pool.get(advice.accommodation.nearby_poi_id)
             if anchor is None or advice.accommodation.area not in anchor.address:
@@ -669,12 +691,32 @@ class PlanningNodes:
                 "repairs": repairs,
                 "result": self.result(state, error.code.value, repairs=repairs),
             }
-        if tuple(day.date for day in replacement.days) != requested:
+        proposed = {day.date: day for day in replacement.days}
+        missing = set(requested) - proposed.keys()
+        duplicates = len(proposed) != len(replacement.days)
+        foreign = proposed.keys() - set(c.dates)
+        modified_preserved = {
+            day
+            for day in proposed.keys() & preserved.keys()
+            if proposed[day] != preserved[day]
+        }
+        if missing or duplicates or foreign or modified_preserved:
+            diagnostics = {
+                "requested_count": len(requested),
+                "proposed_count": len(replacement.days),
+                "missing_count": len(missing),
+                "has_duplicates": duplicates,
+                "foreign_count": len(foreign),
+                "changed_preserved_count": len(modified_preserved),
+            }
+            record("planning_repair_date_mismatch", **diagnostics)
+            log.warning("planning repair date mismatch %s", diagnostics)
             return {
                 "repairs": repairs,
                 "result": self.result(state, "INVALID_REPAIR_DATES", repairs=repairs),
             }
-        merged = preserved | {day.date: day for day in replacement.days}
+        # Only requested dates are merged. Exact echoes of preserved days are inert.
+        merged = preserved | {day: proposed[day] for day in requested}
         return {
             "draft": ItineraryDraft(days=tuple(merged[day] for day in c.dates)),
             "repairs": repairs,
