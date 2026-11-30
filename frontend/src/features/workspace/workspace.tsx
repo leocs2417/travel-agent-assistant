@@ -115,11 +115,13 @@ export function Workspace({
             <div>
               <h1>{req.city}行程</h1>
               <p>
-                <CalendarDays size={16} />
-                {dayLabel(req.departure)} 至{" "}
-                {dayLabel(itinerary.days.at(-1)?.date ?? req.departure)} ·{" "}
-                {req.days} 天 · {req.travelers} 人 ·{" "}
-                {transportLabels[req.transport]} · {paceLabels[req.pace]}
+                <CalendarDays size={16} aria-hidden />
+                <span>
+                  {dayLabel(req.departure)} 至{" "}
+                  {dayLabel(itinerary.days.at(-1)?.date ?? req.departure)} ·{" "}
+                  {req.days} 天 · {req.travelers} 人 ·{" "}
+                  {transportLabels[req.transport]} · {paceLabels[req.pace]}
+                </span>
               </p>
             </div>
             <div className="workspace-actions">
@@ -141,7 +143,12 @@ export function Workspace({
                   <Plus size={18} /> 新建行程
                 </Button>
               ) : (
-                <Link className="button primary" href={path}>
+                <Link
+                  className={
+                    chatActions ? "button button-outline" : "button primary"
+                  }
+                  href={path}
+                >
                   <Plus size={18} /> 新建行程
                 </Link>
               )}

@@ -78,6 +78,7 @@ for (const [width, height] of [
   [1024, 768],
   [768, 1024],
   [390, 844],
+  [320, 640],
 ]) {
   test(`three screens fit ${width}×${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
@@ -87,6 +88,22 @@ for (const [width, height] of [
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);
+      if (route === "login") {
+        const toggle = await page
+          .getByRole("button", { name: "显示密码" })
+          .boundingBox();
+        expect(toggle?.width).toBeGreaterThanOrEqual(44);
+        expect(toggle?.height).toBeGreaterThanOrEqual(44);
+      } else if (width === 320) {
+        const links = page
+          .getByRole("navigation", { name: "主要导航" })
+          .getByRole("link");
+        for (const link of await links.all()) {
+          const bounds = await link.boundingBox();
+          expect(bounds?.width).toBeGreaterThanOrEqual(44);
+          expect(bounds?.height).toBe(44);
+        }
+      }
       if (route === "plan" && width === 1440) {
         await expect(
           page.getByRole("link", { name: "规划", exact: true }),
@@ -95,7 +112,7 @@ for (const [width, height] of [
           page.getByRole("button", { name: "生成行程" }),
         ).toBeInViewport({ ratio: 1 });
       }
-      if (process.env.UI_SCREENSHOTS && (width === 1440 || width === 390)) {
+      if (process.env.UI_SCREENSHOTS && [1440, 390, 320].includes(width)) {
         await mkdir(process.env.UI_SCREENSHOTS, { recursive: true });
         await page.screenshot({
           path: `${process.env.UI_SCREENSHOTS}/${route}-${width}.png`,
@@ -150,4 +167,35 @@ test("mobile handles one and seven days, long content and replanning", async ({
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
+});
+
+test("mobile login centers its form and controls keep one border", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/login?preview=1");
+  const layout = await page.locator(".login-content").evaluate((container) => {
+    const brand = container
+      .querySelector(".login-brand")!
+      .getBoundingClientRect();
+    const card = container
+      .querySelector(".login-card")!
+      .getBoundingClientRect();
+    const bottom = container.getBoundingClientRect().bottom;
+    return Math.abs(card.top - brand.bottom - (bottom - 20 - card.bottom));
+  });
+  expect(layout).toBeLessThan(2);
+  const username = page.getByLabel("用户名");
+  await username.focus();
+  await expect(username).toHaveCSS("outline-style", "none");
+  await expect(username).toHaveCSS("border-top-width", "1px");
+  await page.goto("/plan?preview=1");
+  await page.getByRole("button", { name: "用户菜单" }).click();
+  const item = page.getByRole("menuitem", { name: "离开预览" });
+  await expect(item).toHaveCSS("display", "flex");
+  await expect(item).toHaveCSS("align-items", "center");
+  await expect(item).toHaveCSS("min-height", "44px");
+  await page.keyboard.press("Escape");
+  const selected = page.locator(".segments input:checked + span").first();
+  await expect(selected).toHaveCSS("box-shadow", "none");
 });
