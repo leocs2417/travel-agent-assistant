@@ -191,6 +191,9 @@ export function Workspace({
               {req?.budget_cny && (
                 <p className="hint">预算目标 {cny(req.budget_cny)}</p>
               )}
+              {data?.warnings?.some(
+                (warning) => warning.code === "BUDGET_EXCEEDED",
+              ) && <p className="notice">已知项目的估算小计已超出预算目标。</p>}
               <p className="hint">
                 人均已计小计 {cny(budget.known_subtotal_per_person_cny)} ·{" "}
                 {budget.lodging_nights} 晚／{budget.rooms} 间。不含城际往返。
@@ -200,6 +203,11 @@ export function Workspace({
               )}
             </details>
           </section>
+        )}
+        {data?.warnings?.some(
+          (warning) => warning.code === "OPENING_UNVERIFIED",
+        ) && (
+          <p className="notice">部分景点的营业时间未能核实，请在出发前确认。</p>
         )}
         {data?.constraints &&
           (data.constraints.required_places.length > 0 ||

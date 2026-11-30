@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections import deque
 from collections.abc import Callable
+from contextvars import copy_context
 from dataclasses import dataclass, replace
 from time import monotonic
 from typing import Literal, Protocol, get_args
@@ -21,6 +22,8 @@ from app.domain.revision import (
     RevisionResult,
 )
 from app.llm.client import ModelClient, ModelLimits, ModelTask, OpenAITransport
+from app.observation import Observation, current
+from app.pilot import PilotBudget
 from app.state import (
     ApplicationState,
     ConversationEntry,
@@ -60,14 +63,11 @@ STAGES = {
     "finalize_itinerary": "正在计算时间和预算",
     "validate_itinerary": "正在校验行程",
     "repair_itinerary": "正在修正行程",
-    "classify_intent": "正在理解您的请求",
-    "answer_query": "正在查阅当前行程",
-    "resolve_scope": "正在确定调整范围",
-    "revise_itinerary": "正在生成局部调整",
-    "enrich_changes": "正在核对景点和交通",
-    "validate_revision": "正在校验修改",
-    "repair_revision": "正在修正修改方案",
-    "finalize_revision": "正在整理修改结果",
+    "parse_operation": "正在理解您的请求",
+    "validate_operation": "正在核对操作与范围",
+    "execute_operation": "正在调整行程",
+    "validate_candidate": "正在校验修改",
+    "finalize_result": "正在整理结果",
 }
 GRAPH_FAILURES = {
     "DEPARTURE_IN_PAST",
@@ -83,6 +83,7 @@ GRAPH_FAILURES = {
     "CONSTRAINT_CONFLICT",
     "REVISION_VALIDATION_FAILED",
     "NO_CHANGE",
+    "LAST_POI",
     *get_args(IssueCode),
     *(item.value for item in ErrorCode),
 }
@@ -156,7 +157,8 @@ def conversation_context(workspace: Workspace) -> tuple[ConversationTurn, ...]:
 class RealPlanner:
     """Lazy service assembly, shared resource ledgers, no mock fallback."""
 
-    def __init__(self) -> None:
+    def __init__(self, pilot: PilotBudget | None = None) -> None:
+        self.pilot = pilot
         self.runtime: tuple[ModelClient, ModelLimits, ToolExecutor] | None = None
         self.transport: OpenAITransport | None = None
 
@@ -187,8 +189,17 @@ class RealPlanner:
     def services(self) -> tuple[ModelClient, ModelLimits, ToolExecutor]:
         if self.runtime is None:
             settings = ToolSettings()
-            tools = ToolExecutor.real(settings)
-            model, limits, self.transport = ModelClient.real(settings)
+            pilot = self.pilot
+            tools = ToolExecutor.real(
+                settings,
+                pilot.amap if pilot else None,
+                pilot.grant_tool if pilot else None,
+            )
+            model, limits, self.transport = ModelClient.real(
+                settings,
+                pilot.model if pilot else None,
+                pilot.grant_model if pilot else None,
+            )
             self.runtime = model, limits, tools
         return self.runtime
 
@@ -249,6 +260,7 @@ class TaskManager:
     ) -> None:
         self.state = state
         self.planner = planner
+        self.pilot = planner.pilot if isinstance(planner, RealPlanner) else None
         self.reviser = (
             reviser
             if reviser is not None
@@ -345,13 +357,42 @@ class TaskManager:
             request_id=request_id,
             events=deque(maxlen=self.state.settings.task_event_capacity),
         )
+        context = copy_context()
+        if self.pilot is not None:
+            valid_plan = (
+                workspace is None
+                and isinstance(data, TravelRequirements)
+                and data.city == "大连"
+                and data.days == 2
+                and data.travelers == 1
+                and data.transport == "transit"
+                and data.pace == "moderate"
+                and not data.notes
+                and data.budget_cny is None
+            )
+            try:
+                self.pilot.admit(
+                    task.id, session.user_id, task.task_type, valid_plan, task.deadline
+                )
+            except ValueError:
+                raise TaskRejected(
+                    409, "PILOT_NOT_AUTHORIZED", "本次操作不在先导授权范围"
+                ) from None
+            context = self.pilot.task_context(task.id)
+        observation = Observation(str(task.id))
+        context.run(current.set, observation)
         self.state.tasks.add(task)
-        worker = asyncio.create_task(self.execute(task, data))
+        worker = asyncio.create_task(self.execute(task, data), context=context)
         self.executions[task.id] = (task, worker)
-        worker.add_done_callback(lambda done: self.completed(task, done))
+        worker.add_done_callback(lambda done: self.completed(task, done, observation))
         return task
 
-    def completed(self, task: Task, worker: asyncio.Task[None]) -> None:
+    def completed(
+        self,
+        task: Task,
+        worker: asyncio.Task[None],
+        observation: Observation | None = None,
+    ) -> None:
         # Release admission only after the worker exits, even if never started.
         self.executions.pop(task.id, None)
         if not worker.cancelled() and worker.exception() is not None:
@@ -359,6 +400,18 @@ class TaskManager:
                 "planning worker exited unexpectedly", extra={"task_id": str(task.id)}
             )
             self.fail(task, "INTERNAL_ERROR")
+        pilot = self.pilot
+        try:
+            if observation is not None:
+                observation.finish(
+                    task.status,
+                    task.error.code if task.error else None,
+                    pilot.diagnostic_snapshot(task.id) if pilot else None,
+                    pilot.directory if pilot else None,
+                )
+        finally:
+            if pilot is not None:
+                pilot.release(task.id)
 
     def find(self, session: Session, identity: UUID) -> Task:
         task = self.state.tasks.get(identity, session)
@@ -388,7 +441,7 @@ class TaskManager:
             self.publish(task, "stage_changed")
         if (
             event.status == "finished"
-            and event.node in {"validate_itinerary", "validate_revision"}
+            and event.node in {"validate_itinerary", "validate_candidate"}
             and event.warnings
         ):
             task.message = "行程存在需要留意的提示"
@@ -397,6 +450,8 @@ class TaskManager:
     def finish(
         self, task: Task, status: TaskStatus, message: str, name: EventName
     ) -> None:
+        if self.pilot is not None:
+            self.pilot.settle(task.id, status == "succeeded")
         task.status = status
         task.finished_at = self.state.clock()
         task.message = message
@@ -410,19 +465,33 @@ class TaskManager:
             "SERVICE_NOT_CONFIGURED": "规划服务配置尚未就绪",
             "REVISION_CONFLICT": "工作区已变化，未提交行程",
             "INTERNAL_ERROR": "规划失败，请稍后重试",
+            "OPENING_CONFLICT": "游览时间与景点营业时段冲突，未能完成行程调整",
+            "PILOT_STOPPED": "先导任务结果超出授权范围，已停止",
         }.get(code, "未能生成符合要求的行程")
         if task.task_type == "chat":
             message = {
                 "TIMEOUT": "对话任务超时，请重试",
                 "INTERNAL_ERROR": "对话任务失败，请稍后重试",
+                "LAST_POI": "不能删除当天最后一个景点",
+                "TIME_CONFLICT": "修改与现有行程时段或餐休安排冲突",
+                "CONSTRAINT_CONFLICT": "无法确认修改仍满足已有硬约束",
+                "ROUTE_UNAVAILABLE": "无法核实修改后的相邻路线",
+                "NO_CHANGE": "当前行程已符合该操作",
                 "BUDGET_UNVERIFIABLE": "部分费用未知，无法确认满足预算上限",
                 "BUDGET_EXCEEDED": "已知费用预计超出预算上限",
+                "MODEL_FORMAT_ERROR": "请重新描述需求，每次只提出一项操作。",
                 "MODEL_BUDGET_EXCEEDED": "对话模型调用预算已用完",
                 "TOOL_BUDGET_EXCEEDED": "本次修改的地图调用预算已用完",
             }.get(
                 code,
                 "未能完成本次对话请求"
-                if code not in {"SERVICE_NOT_CONFIGURED", "REVISION_CONFLICT"}
+                if code
+                not in {
+                    "SERVICE_NOT_CONFIGURED",
+                    "REVISION_CONFLICT",
+                    "PILOT_STOPPED",
+                    "OPENING_CONFLICT",
+                }
                 else message,
             )
         task.error = ErrorInfo(
@@ -549,6 +618,13 @@ class TaskManager:
         ):
             self.fail(task, "INTERNAL_ERROR")
             return
+        if (
+            self.pilot is not None
+            and result.status == "success"
+            and not self.pilot.matches_result(task.id, "plan", node=task.stage)
+        ):
+            self.fail(task, "PILOT_STOPPED")
+            return
         itinerary, constraints = result.itinerary, result.constraints
         if (
             result.status != "success"
@@ -622,6 +698,11 @@ class TaskManager:
     ) -> None:
         if result.kind == "FAILED":
             self.fail_graph_result(task, result.failure_code)
+            return
+        if self.pilot is not None and not self.pilot.matches_result(
+            task.id, result.kind.lower(), node=task.stage
+        ):
+            self.fail(task, "PILOT_STOPPED")
             return
         old = workspace.business
         if (

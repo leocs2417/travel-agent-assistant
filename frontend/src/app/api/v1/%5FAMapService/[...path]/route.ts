@@ -26,6 +26,8 @@ export async function GET(
     });
     if (!session.ok)
       return new Response(null, { status: session.status === 401 ? 401 : 502 });
+    if (session.headers.has("x-travel-map-disabled"))
+      return new Response(null, { status: 404 });
     const target = new URL("/" + path, upstream);
     target.search = request.nextUrl.search;
     target.searchParams.set("key", key);

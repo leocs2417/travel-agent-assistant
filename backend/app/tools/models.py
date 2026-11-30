@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.domain.cities import TARGETS, city_choices, matches_city
 from app.tool_resources import AdapterError, ErrorCode
 
 Mode = Literal["walking", "transit", "driving"]
@@ -34,7 +35,11 @@ class POI(POICandidate):
     address: Nonempty
     city: Nonempty
     coordinate: Coordinate
+    # Structured city-membership evidence, kept only when the upstream detail
+    # response actually carries it; never inferred from address or name.
+    adcode: Annotated[str, Field(pattern=r"^\d{6}$")] | None = None
     opening_hours: str | None = None
+    opening_hours_source: Literal["amap_opentime_week"] | None = None
     # Phase 0 did not establish a usable ticket-price field.
     ticket_price: None = None
     source: Literal["amap_mcp"] = "amap_mcp"
@@ -85,11 +90,40 @@ def city_argument(value: str) -> str:
     city = value.strip()
     if not city or city == "市" or len(city) > 64:
         raise AdapterError(ErrorCode.INVALID_PARAMS)
+    choices = city_choices(city)
+    if len(choices) == 1 and TARGETS[choices[0]]["county"]:
+        return TARGETS[choices[0]]["name"]
     return city.removesuffix("市")
 
 
 def same_city(left: str, right: str) -> bool:
+    if city_choices(left) or city_choices(right):
+        return matches_city(left, right)
     return left.removesuffix("市") == right.removesuffix("市")
+
+
+def _adcode(value: object) -> str | None:
+    """Well-formed six-digit adcode; anything else stays unknown, never guessed."""
+    normalized = optional_text(value)
+    if normalized is None or len(normalized) != 6 or not normalized.isdigit():
+        return None
+    return normalized
+
+
+def adcode_in_city(adcode: str, target_city: str) -> bool:
+    """Structured six-digit adcode membership against the frozen city snapshot.
+
+    Prefecture-level targets own every county-level code sharing their
+    four-digit prefix; province-administered counties (e.g. 4690xx) match
+    only their exact code. Verified exhaustively against cities.json.
+    """
+    choices = city_choices(target_city)
+    if len(choices) != 1:
+        return False
+    target = TARGETS[choices[0]]
+    if adcode == target["code"]:
+        return True
+    return not target["county"] and adcode[:4] == target["code"][:4]
 
 
 def number(value: object) -> float | None:
@@ -159,8 +193,27 @@ def poi(payload: dict[str, object], expected_id: str, target_city: str) -> POI:
         raise AdapterError(ErrorCode.EMPTY_RESULT)
     identity = text(payload.get("id"))
     city = text(payload.get("city"))
+    choices = city_choices(target_city)
+    target = TARGETS[choices[0]] if len(choices) == 1 else None
+    # Structured adcode evidence wins over the textual city field: county-level
+    # POIs often report their prefecture in city, while a present adcode either
+    # confirms membership or contradicts it. A contradictory adcode is never
+    # admitted on a matching city name alone, at any snapshot level.
+    adcode = _adcode(payload.get("adcode"))
+    if target and target["county"] and adcode == target["code"]:
+        city = choices[0]
+    elif target and adcode is not None and not adcode_in_city(adcode, target_city):
+        raise invalid()
     if identity != expected_id or not same_city(city, target_city):
         raise invalid()
+    direct = optional_text(payload.get("opentime_week"))
+    business = payload.get("business")
+    nested = (
+        optional_text(business.get("opentime_week"))
+        if isinstance(business, dict)
+        else None
+    )
+    weekly = None if direct and nested and direct != nested else direct or nested
     return POI(
         id=identity,
         name=text(payload.get("name")),
@@ -168,10 +221,13 @@ def poi(payload: dict[str, object], expected_id: str, target_city: str) -> POI:
         category=optional_text(payload.get("type")),
         city=city,
         coordinate=coordinate(payload.get("location")),
+        adcode=adcode,
         opening_hours=(
-            optional_text(payload.get("open_time"))
+            weekly
+            or optional_text(payload.get("open_time"))
             or optional_text(payload.get("opentime2"))
         ),
+        opening_hours_source="amap_opentime_week" if weekly else None,
     )
 
 

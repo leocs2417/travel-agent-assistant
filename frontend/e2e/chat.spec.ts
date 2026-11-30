@@ -130,7 +130,7 @@ test("real revision, reconnect, atomic workspace and undo in the drawer", async 
 
   const pending = await send(page, "第一天停留75分钟，测试暂停");
   expect(pending).toBeTruthy();
-  await expect(drawer(page).getByText("正在调整行程")).toBeVisible();
+  await expect(drawer(page).getByText("正在理解你的需求")).toBeVisible();
   await expect(drawer(page).getByText("你 · 待同步")).toBeVisible();
   await expect(
     drawer(page).getByRole("button", { name: "发送", exact: true }),
@@ -143,7 +143,9 @@ test("real revision, reconnect, atomic workspace and undo in the drawer", async 
   await expect(page.getByRole("button", { name: "新建行程" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "清除行程" })).toBeDisabled();
   await expect(
-    page.getByRole("region", { name: "任务进度" }).getByText("正在调整行程"),
+    page
+      .getByRole("region", { name: "任务进度" })
+      .getByText("正在理解你的需求"),
   ).toBeVisible();
   expect(
     (await request.post(controller + "/disconnect/" + pending)).status(),
@@ -161,7 +163,9 @@ test("real revision, reconnect, atomic workspace and undo in the drawer", async 
     )
     .toMatch(/^\d+$/);
   await expect(
-    page.getByRole("region", { name: "任务进度" }).getByText("正在调整行程"),
+    page
+      .getByRole("region", { name: "任务进度" })
+      .getByText("正在理解你的需求"),
   ).toBeVisible();
   expect(
     (await request.post(controller + "/release/" + pending)).status(),
@@ -176,18 +180,21 @@ test("real revision, reconnect, atomic workspace and undo in the drawer", async 
   const first = await state(page);
   expect(first.revision).toBe(2);
   expect(first.itinerary.days[1]).toEqual(original.itinerary.days[1]);
-  expect(first.requirements.budget_cny).toBe("750");
+  expect(first.requirements.budget_cny).toBe(original.requirements.budget_cny);
 
   await send(page, "请测试修改失败");
   await expect(
     drawer(page).getByText("处理失败", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    drawer(page).getByText("请重新描述需求，每次只提出一项操作。"),
   ).toBeVisible();
   await capture(page, "desktop-failed");
   expect(await state(page)).toEqual(first);
   await drawer(page).getByRole("button", { name: "重新编辑" }).click();
   await expect(composer(page)).toHaveValue("请测试修改失败");
   await send(page, "第一天停留90分钟，测试暂停");
-  await expect(drawer(page).getByText("正在调整行程")).toBeVisible();
+  await expect(drawer(page).getByText("正在理解你的需求")).toBeVisible();
   await drawer(page).getByRole("button", { name: "取消任务" }).click();
   await expect(drawer(page).getByText("已取消", { exact: true })).toBeVisible();
   await capture(page, "desktop-cancelled");
@@ -204,11 +211,12 @@ test("real revision, reconnect, atomic workspace and undo in the drawer", async 
   ).poi.name;
   await drawer(page).getByRole("button", { name: "关闭行程助手" }).click();
   await expect(
-    page.getByRole("button", { name: "标记 2：" + initialPin }),
+    page.getByRole("button", { name: "标记 1：" + initialPin }),
   ).toBeVisible();
   await page.getByText("估算小计", { exact: true }).click();
-  await expect(page.getByText(/预算目标.*900/)).toBeVisible();
-  await page.getByRole("button", { name: "标记 2：" + initialPin }).click();
+  expect(second.requirements.budget_cny).toBe(first.requirements.budget_cny);
+  await expect(page.getByText("90 分钟").first()).toBeVisible();
+  await page.getByRole("button", { name: "标记 1：" + initialPin }).click();
   await expect(page.locator(".visit[aria-pressed=true]")).toContainText(
     initialPin,
   );
@@ -326,7 +334,7 @@ test("mobile drawer wraps long messages and respects composition", async ({
   await expect(
     drawer(page).getByRole("alert").filter({ hasText: "请求结果未确认" }),
   ).toBeVisible();
-  await expect(drawer(page).getByText("正在调整行程")).toBeVisible();
+  await expect(drawer(page).getByText("正在理解你的需求")).toBeVisible();
   await expect(
     drawer(page).getByRole("button", { name: "发送", exact: true }),
   ).toBeDisabled();

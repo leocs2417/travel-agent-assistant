@@ -1,6 +1,6 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from fastapi import FastAPI
+from openai.types.chat import ChatCompletionMessageParam
 from starlette.types import Message, Scope
 from test_planning import MapFixture, ModelFixture
 
@@ -27,9 +28,10 @@ from app.domain.planning import (
     budget_for,
     schedule_day,
 )
-from app.llm.client import ModelClient, ModelLimits, ModelTask
+from app.llm.client import ModelClient, ModelLimits, ModelReply, ModelTask
 from app.main import create_app
-from app.services.task_manager import Planner, Reviser, TaskManager
+from app.pilot import PilotBudget
+from app.services.task_manager import Planner, RealPlanner, Reviser, TaskManager
 from app.state import ApplicationState
 from app.tool_resources import CumulativeLimits, ErrorCode, UsageLedger
 from app.tools.executor import ToolExecutor, ToolLimits
@@ -680,3 +682,123 @@ async def test_real_runner_does_not_fallback_with_missing_config(
         assert result["status"] == "FAILED"
         assert result["error"]["code"] == "SERVICE_NOT_CONFIGURED"
         assert (await client.get(BASE + "/workspace")).json()["workspace"] is None
+
+
+@pytest.mark.asyncio
+async def test_city_errors_reach_api_without_starting_a_task(tmp_path: Path) -> None:
+    planner = ControlledPlanner()
+    app, _, _ = setup(tmp_path, planner)
+    async with app.router.lifespan_context(app), client_for(app, "alice") as client:
+        response = await client.post(
+            BASE + "/agent/plan", headers=ORIGIN, json=PLAN | {"city": "大理"}
+        )
+        assert response.status_code == 422
+        assert "歧义" in response.json()["error"]["message"]
+        response = await client.post(
+            BASE + "/agent/plan", headers=ORIGIN, json=PLAN | {"city": "北京上海"}
+        )
+        assert response.status_code == 422
+        assert not planner.started.is_set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["failed", "cancelled", "timeout"])
+async def test_pilot_terminal_summary_and_no_workspace(
+    tmp_path: Path, outcome: str
+) -> None:
+    pilot = PilotBudget(uuid4(), datetime.now(UTC) + timedelta(hours=1))
+    pilot.directory = tmp_path
+    runner = RealPlanner(pilot)
+    entered = asyncio.Event()
+
+    class FailedReviewModel(ModelFixture):
+        async def complete(
+            self,
+            model: str,
+            messages: Sequence[ChatCompletionMessageParam],
+            schema: dict[str, Any] | None,
+            output_tokens: int,
+        ) -> ModelReply:
+            if schema and schema["title"] == "SemanticReview":
+                return ModelReply("private-synthetic-response-marker")
+            return await super().complete(model, messages, schema, output_tokens)
+
+    ledger = CumulativeLimits(100, 100, 100)
+    maps = MapFixture()
+    tools = ToolExecutor(
+        maps.open,
+        ToolLimits(qps=10000, retries=0),
+        UsageLedger(ledger, ErrorCode.TOOL_BUDGET_EXCEEDED),
+    )
+    model = ModelClient(
+        "mock",
+        FailedReviewModel(),
+        UsageLedger(ledger, ErrorCode.MODEL_BUDGET_EXCEEDED),
+        native_schema=True,
+    )
+
+    async def planning(
+        _runner: RealPlanner,
+        requirements: TravelRequirements,
+        *,
+        task_id: str,
+        user_id: str,
+        deadline: float,
+        progress: Callable[[NodeEvent], None],
+    ) -> PlanningResult:
+        entered.set()
+        if outcome != "failed":
+            await asyncio.Future[None]()
+        return await plan_trip(
+            requirements,
+            task_id=task_id,
+            model=model,
+            tools=tools,
+            today=TODAY,
+            model_task=ModelTask(
+                user_id, deadline, ModelLimits(8, 500000, 1000, 100, 1, 0, 0)
+            ),
+            progress=progress,
+        )
+
+    app, users, _ = setup(
+        tmp_path, runner, plan_timeout_seconds=0.2 if outcome == "timeout" else 10
+    )
+    pilot.user_id = next(
+        user.id for user in users.read().users if user.username == "alice"
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(RealPlanner, "__call__", planning)
+        async with app.router.lifespan_context(app), client_for(app, "alice") as client:
+            identity = await submit(client, days=2)
+            await entered.wait()
+            if outcome == "cancelled":
+                assert (
+                    await client.post(
+                        BASE + f"/tasks/{identity}/cancel", headers=ORIGIN
+                    )
+                ).status_code == 200
+            await finish(app, identity)
+            assert (await client.get(BASE + "/workspace")).json()["workspace"] is None
+    raw = (tmp_path / f"task-{identity}.json").read_text()
+    report = json.loads(raw)
+    assert "private-synthetic-response-marker" not in raw
+    assert report["status"] == ("cancelled" if outcome == "cancelled" else "failed")
+    assert (
+        report["failure"]
+        == {"failed": "MODEL_FORMAT_ERROR", "timeout": "TIMEOUT", "cancelled": None}[
+            outcome
+        ]
+    )
+    assert pilot.active is None and pilot.stopped
+    if outcome == "failed":
+        assert report["counts"]["llm_application_attempts"] == 3
+        assert report["counts"]["mcp_application_attempts"] > 0
+        assert maps.opened == maps.closed == 1
+        assert any(
+            event["kind"] == "model_format"
+            and event["graph_node"] == "validate_itinerary"
+            and event["schema_name"] == "SemanticReview"
+            and event["prompt_id"] == "validate"
+            for event in report["events"]
+        )

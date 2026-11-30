@@ -25,6 +25,7 @@ playwright/.cache/
 logs/
 runtime/
 users.json
+.workbuddy/
 
 # Machine metadata and local Phase 0 request metadata
 .DS_Store

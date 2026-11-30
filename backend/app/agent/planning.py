@@ -5,6 +5,7 @@ import json
 import logging
 from collections.abc import Awaitable, Callable, Coroutine
 from datetime import UTC, date, datetime, timedelta
+from hashlib import sha256
 from math import hypot, isfinite
 from pathlib import Path
 from time import monotonic
@@ -37,6 +38,7 @@ from app.domain.planning import (
     valid_poi,
 )
 from app.llm.client import ModelClient, ModelTask
+from app.observation import graph_node, node_event
 from app.tool_resources import AdapterError, ErrorCode, remaining
 from app.tools.executor import DomainTools, ToolExecutor
 from app.tools.models import POI, POICandidate, RouteResult, WeatherForecast
@@ -65,13 +67,13 @@ async def ask_structured[T: BaseModel](
     payload: object,
     schema: type[T],
 ) -> T:
-    log.info("structured prompt", extra={"prompt_id": name})
+    prompt = (PROMPTS / f"{name}.md").read_text(encoding="utf-8")
     return await model.structured(
         model_task,
         [
             {
                 "role": "system",
-                "content": (PROMPTS / f"{name}.md").read_text(encoding="utf-8"),
+                "content": prompt,
             },
             {
                 "role": "user",
@@ -79,6 +81,8 @@ async def ask_structured[T: BaseModel](
             },
         ],
         schema,
+        prompt_id=name,
+        prompt_version=sha256(prompt.encode()).hexdigest()[:12],
     )
 
 
@@ -220,6 +224,13 @@ class PlanningNodes:
             repairs=state.repairs,
             failure_code=state.result.failure_code if state.result else None,
         )
+        node_event(
+            name,
+            status,
+            repairs=event.repairs,
+            validation_errors=event.validation_errors,
+            failure=event.failure_code,
+        )
         log.info("planning node", extra={"planning": event.model_dump(mode="json")})
         if self.progress is not None:
             self.progress(event)
@@ -232,6 +243,7 @@ class PlanningNodes:
             name = node.__name__
             self.latest = state
             self.emit(name, "started", state)
+            context_token = graph_node.set(name)
             try:
                 update = await node(state)
             except asyncio.CancelledError:
@@ -243,6 +255,8 @@ class PlanningNodes:
                 update = {"result": self.result(state, str(error))}
             except (ValidationError, OverflowError):
                 update = {"result": self.result(state, "INVALID_PLAN_DATA")}
+            finally:
+                graph_node.reset(context_token)
             updated = state.model_copy(update=update)
             self.latest = updated
             self.emit(
@@ -545,11 +559,6 @@ class PlanningNodes:
                     warning=True,
                 )
             )
-        warnings.append(
-            issue(
-                "OPENING_UNVERIFIED", "Verify opening times before travel", warning=True
-            )
-        )
         return {
             "itinerary": Itinerary(
                 requirements=c.request,

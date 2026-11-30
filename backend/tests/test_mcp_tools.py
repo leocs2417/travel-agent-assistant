@@ -255,6 +255,81 @@ async def test_detail_validates_city_identity_and_coordinates() -> None:
 
 
 @pytest.mark.asyncio
+async def test_detail_keeps_structured_adcode_evidence() -> None:
+    """A well-formed adcode is preserved; missing or malformed stays unknown."""
+    detail: dict[str, object] = {
+        "id": "x",
+        "name": "Site",
+        "address": "Test Address",
+        "city": "大连市",
+        "location": "120,35",
+        "adcode": "210202",
+    }
+    mock = MockMcp(
+        result(detail, text=True),
+        # Missing adcode stays unknown rather than guessed.
+        result(detail | {"id": "y", "adcode": None}, text=True),
+        # Malformed values are never stored.
+        result(detail | {"id": "z", "adcode": "12ab"}, text=True),
+        result(detail | {"id": "w", "adcode": "2102"}, text=True),
+    )
+    async with executor(mock).task("a", "plan", monotonic() + 1) as tools:
+        first = await tools.get_poi_detail("x", "大连")
+        assert first.adcode == "210202"
+        for identity in ("y", "z", "w"):
+            poi = await tools.get_poi_detail(identity, "大连")
+            assert poi.adcode is None
+
+
+@pytest.mark.asyncio
+async def test_county_city_adcode_overrides_prefecture_city_text() -> None:
+    """County-level targets trust a matching adcode over the textual city."""
+    detail: dict[str, object] = {
+        "id": "c",
+        "name": "Dunhuang Site",
+        "address": "Test Address",
+        # County POIs often report their prefecture in city.
+        "city": "酒泉市",
+        "location": "94,40",
+        "adcode": "620982",
+    }
+    mock = MockMcp(
+        result(detail, text=True),
+        # A contradictory adcode rejects even a matching city text. A fresh
+        # id avoids the task cache replaying the first normalized result.
+        result(detail | {"id": "d", "adcode": "620900"}, text=True),
+    )
+    async with executor(mock).task("a", "plan", monotonic() + 1) as tools:
+        valid = await tools.get_poi_detail("c", "敦煌")
+        assert valid.city == "敦煌市" and valid.adcode == "620982"
+        with pytest.raises(AdapterError, match="INVALID_RESPONSE"):
+            await tools.get_poi_detail("d", "敦煌")
+
+
+@pytest.mark.asyncio
+async def test_prefecture_target_rejects_contradictory_adcode() -> None:
+    """A matching city name never admits an adcode from another city."""
+    dalian: dict[str, object] = {
+        "id": "e",
+        "name": "Dalian Site",
+        "address": "Test Address",
+        "city": "大连市",
+        "location": "121,39",
+        "adcode": "210202",
+    }
+    mock = MockMcp(
+        result(dalian, text=True),
+        # Matching city text but a Haikou adcode: contradiction must reject.
+        result(dalian | {"id": "f", "adcode": "460100"}, text=True),
+    )
+    async with executor(mock).task("a", "plan", monotonic() + 1) as tools:
+        valid = await tools.get_poi_detail("e", "大连")
+        assert valid.city == "大连市" and valid.adcode == "210202"
+        with pytest.raises(AdapterError, match="INVALID_RESPONSE"):
+            await tools.get_poi_detail("f", "大连")
+
+
+@pytest.mark.asyncio
 async def test_routes_and_weather_normalize_observed_envelopes() -> None:
     points: dict[str, object] = {"origin": "100,30", "destination": "101,31"}
     mock = MockMcp(

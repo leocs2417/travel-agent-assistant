@@ -15,6 +15,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import McpError
 from mcp.types import CallToolResult, ListToolsResult
 
+from app.observation import mcp_http_status
 from app.tool_resources import AdapterError, ErrorCode, silence_sdk_payload_logs
 from app.tool_settings import ToolSettings
 
@@ -228,7 +229,7 @@ async def real_session(
 
     async with (
         httpx.AsyncClient(
-            event_hooks={"request": [authorize]},
+            event_hooks={"request": [authorize], "response": [mcp_http_status]},
             trust_env=False,
             follow_redirects=False,
             timeout=config.mcp_timeout_seconds,

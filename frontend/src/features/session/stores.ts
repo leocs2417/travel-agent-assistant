@@ -6,6 +6,7 @@ export interface Account {
   username: string;
 }
 export interface WorkspaceResponse {
+  map_sdk_allowed?: false;
   workspace: WorkspaceSnapshot | null;
   active_task: TaskSnapshot | null;
 }
@@ -17,7 +18,8 @@ export const useAuthStore = create<{
 export const useWorkspaceStore = create<{
   snapshot: WorkspaceSnapshot | null;
   loading: boolean;
-}>(() => ({ snapshot: null, loading: true }));
+  mapAllowed: boolean;
+}>(() => ({ snapshot: null, loading: true, mapAllowed: false }));
 
 export interface PendingChat {
   taskId: string;
@@ -35,7 +37,11 @@ export const useTaskStore = create<{
 
 export function clearSession(expired: boolean) {
   useAuthStore.setState({ account: null, expired });
-  useWorkspaceStore.setState({ snapshot: null, loading: false });
+  useWorkspaceStore.setState({
+    snapshot: null,
+    loading: false,
+    mapAllowed: false,
+  });
   useTaskStore.setState({ task: null, pendingChat: null, connection: "idle" });
 }
 

@@ -132,6 +132,7 @@ async def workspace(request: Request) -> WorkspaceResponse:
             if current.business is not None:
                 formal = workspace_snapshot(current, busy=manager.is_busy(session))
         return WorkspaceResponse(
+            map_sdk_allowed=state.settings.pilot_permit_path is None,
             status="ready" if formal is not None else "empty",
             id=current.id if current is not None else None,
             revision=current.revision if current is not None else None,

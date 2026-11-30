@@ -17,6 +17,7 @@ const days: Day[] = [
     city: "示例城",
     category: null,
     coordinate: { longitude: 120, latitude: 30 },
+    adcode: null,
     opening_hours: null,
     ticket_price: null,
     source: "amap_mcp" as const,

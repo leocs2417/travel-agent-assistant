@@ -1,16 +1,17 @@
 """Typed requests and candidate results for the task-local revision workflow."""
 
-from datetime import date, time
+from collections.abc import Sequence
+from datetime import date
+from datetime import date as LocalDate
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, model_validator
+from pydantic_core import PydanticCustomError
 
 from app.domain.planning import (
     Contract,
-    DayDraft,
     EffectiveConstraints,
     Itinerary,
-    Money,
     Pace,
     ShortText,
     TravelRequirements,
@@ -18,10 +19,6 @@ from app.domain.planning import (
 )
 
 IntentKind = Literal["QUERY", "CLARIFY", "UNSUPPORTED", "MODIFY"]
-QueryTopic = Literal[
-    "visits", "transport", "accommodation", "budget", "weather", "opening"
-]
-FixedField = Literal["city", "departure", "days", "travelers"]
 ContextText = Annotated[str, StringConstraints(min_length=1, max_length=2000)]
 
 
@@ -30,55 +27,111 @@ class ConversationTurn(Contract):
     assistant: ContextText
 
 
-class RequirementsPatch(Contract):
-    budget_cny: Money | None = None
-    transport: Literal["transit", "driving", "any"] | None = None
-    pace: Pace | None = None
-    interests: (
-        tuple[
-            Literal["自然风光", "历史文化", "特色美食", "城市漫步", "休闲放松", "购物"],
-            ...,
+OperationKind = Literal[
+    "QUERY",
+    "ADJUST_DURATION",
+    "ADD_POI",
+    "REMOVE_POI",
+    "REPLACE_POI",
+    "REORDER_POI",
+    "CLARIFY",
+    "UNSUPPORTED",
+]
+QuestionTopic = Literal[
+    "visits",
+    "transport",
+    "accommodation",
+    "budget",
+    "weather",
+    "opening",
+    "city",
+    "departure",
+    "days",
+    "travelers",
+]
+
+
+class RevisionOperation(Contract):
+    """Flat wire format; only fields declared for the selected operation may be set."""
+
+    kind: OperationKind
+    date: LocalDate | None = None
+    topic: QuestionTopic | None = None
+    poi_id: ShortText | None = None
+    delta_minutes: (
+        Annotated[
+            int,
+            Field(
+                ge=-345,
+                le=345,
+                description=(
+                    "Signed change in minutes, not the final duration: "
+                    "positive to extend, negative to shorten."
+                ),
+            ),
         ]
         | None
-    ) = Field(default=None, max_length=6)
+    ) = None
+    poi_ids: tuple[ShortText, ...] | None = Field(
+        default=None, min_length=1, max_length=5
+    )
+    after_poi_id: ShortText | None = None
+    target_name: ShortText | None = None
+    category: ShortText | None = None
+    minutes: Annotated[int, Field(ge=15, le=360)] | None = None
+    question: ShortText | None = None
+    reason: (
+        Literal["fixed_conditions", "multiple_operations", "out_of_scope"] | None
+    ) = None
+
+    @model_validator(mode="after")
+    def validate_branch(self) -> "RevisionOperation":
+        required, optional = {
+            "QUERY": ({"topic"}, {"date"}),
+            "ADJUST_DURATION": ({"date", "poi_id", "delta_minutes"}, set()),
+            "ADD_POI": (
+                {"date", "minutes"},
+                {"after_poi_id", "target_name", "category"},
+            ),
+            "REMOVE_POI": ({"date", "poi_id"}, set()),
+            "REPLACE_POI": ({"date", "poi_id"}, {"target_name", "category"}),
+            "REORDER_POI": ({"date", "poi_ids"}, set()),
+            "CLARIFY": ({"question"}, set()),
+            "UNSUPPORTED": ({"reason"}, set()),
+        }[self.kind]
+        present = self.model_dump(exclude_none=True, exclude={"kind"}).keys()
+        missing = sorted(required - present)
+        forbidden = sorted(present - required - optional)
+        if missing or forbidden:
+            raise PydanticCustomError(
+                "revision_branch_fields",
+                "Parameters must match the selected operation",
+                {"missing_fields": missing, "forbidden_fields": forbidden},
+            )
+        if self.kind in {"ADD_POI", "REPLACE_POI"} and not (
+            self.target_name or self.category
+        ):
+            raise PydanticCustomError(
+                "revision_target_required",
+                "An addition or replacement needs a name or category",
+                {"constraint_fields": ["target_name", "category"]},
+            )
+        if self.kind == "ADJUST_DURATION" and not self.delta_minutes:
+            raise PydanticCustomError(
+                "revision_duration_nonzero",
+                "Duration change must be nonzero",
+                {"constraint_fields": ["delta_minutes"]},
+            )
+        return self
 
 
-class RevisionIntent(Contract):
-    kind: IntentKind
-    dates: tuple[date, ...] = Field(max_length=7)
-    fixed_fields: tuple[FixedField, ...] = Field(max_length=4)
-    keywords: tuple[ShortText, ...] = Field(max_length=4)
-    query_topics: tuple[QueryTopic, ...] = Field(max_length=6)
-    question: ShortText
-    reason: ShortText
-    requirements: RequirementsPatch
-    required_places: tuple[ShortText, ...] = Field(max_length=7)
-    avoided_places: tuple[ShortText, ...] = Field(max_length=12)
-    hard_needs: tuple[ShortText, ...] = Field(max_length=8)
-    hard_budget_cny: Money | None
+def insertion_index(visit_ids: Sequence[str], after_poi_id: str | None) -> int:
+    """Resolve the actual insertion position; omission means append."""
+    return len(visit_ids) if after_poi_id is None else visit_ids.index(after_poi_id) + 1
 
 
 class RevisionConstraints(EffectiveConstraints):
     day_paces: tuple[tuple[date, Pace], ...] = ()
-
-
-class Arrival(Contract):
-    poi_id: ShortText
-    at: time
-
-
-class RevisedDay(DayDraft):
-    pace: Pace | None = None
-    arrivals: tuple[Arrival, ...] = Field(default=(), max_length=5)
-
-
-class RevisionPatch(Contract):
-    days: tuple[RevisedDay, ...] = Field(max_length=7)
-
-
-class RevisionReview(Contract):
-    satisfied: bool
-    explanation: ShortText
 
 
 class AffectedScope(Contract):

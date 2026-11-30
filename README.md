@@ -1,10 +1,12 @@
 # Travel Agent Assistant
 
-Phase 4.7 PASS。当前基线包含登录、行程生成、工作台、AI 对话、局部修改与单次撤销。三个子阶段均通过离线工程验收。
+**V1.1 开发冻结（2026-11-30），待人工验收。** 功能开发、架构调整、Prompt 调优及自动化真实业务复验已停止。Phase 4.8-B 结论为 PARTIAL（累计有效证据验收），历史验收证据全部保留于 [验收记录](docs/ACCEPTANCE.md)。真实高德地图验收（原 Phase 4.8-C）转入人工验收，启用方式见下文「人工验收环境」。
+
+当前基线包含登录、行程生成、工作台、AI 对话、局部修改与单次撤销。三个子阶段均通过离线工程验收。
 
 - `frontend/` — Next.js App Router、TypeScript、Tailwind CSS 及测试
 - `backend/` — FastAPI、配置管理与测试
-- `docs/` — [V1.0 产品需求](docs/PRD.md) 与 [冻结的技术架构](docs/ARCHITECTURE.md)
+- `docs/` — [V1.1 产品需求](docs/PRD.md) 与 [冻结的技术架构](docs/ARCHITECTURE.md)
 - `poc/` — [Phase 0 验证报告](poc/results/report.md) 和 [PoC 使用说明](poc/README.md)
 - [工程规范与开发计划](AGENTS.md)
 
@@ -205,3 +207,43 @@ Chat 与首次规划共用并发限制、执行槽、资源台账及 SSE。Chat 
 - Phase 5 评估保留真实模型意图识别准确率、复杂结构化输出稳定性、真实规划及局部修改质量、1 至 7 天行程的资源消耗与 Token 预算精度。7 次模型业务调用、2 次共享重试或格式修正余量及 144,000 Token 只作为候选评估参数。
 - 真实高德地图继续关闭。POI 候选覆盖率、数据使用许可、实际配额、真实 SDK 加载及所需安全代理路径留待专项验证。
 - 生产反代 SSE 待部署前联调。移动端浏览器视口及组合输入事件已离线验收，实体手机软键盘和完整辅助技术流程仍待验证。
+
+
+## 人工验收环境（V1.1 冻结基线）
+
+开发已冻结，本节描述人工功能验收所需的本地环境。正式业务链路不使用先导门禁、合成行程或预览 Fixture；所有真实模型与地图调用均由人工通过页面操作触发，自动化脚本不主动发起。
+
+### 启动与停止
+
+后端（`backend/`，读取 `backend/.env`）：
+
+```sh
+# 启动（前台）
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-proxy-headers
+# 停止：Ctrl+C；后台启动时 kill 对应进程
+```
+
+前端（`frontend/`）：
+
+```sh
+pnpm dev        # http://localhost:3000
+# 停止：Ctrl+C；后台启动时 kill 对应进程
+```
+
+访问 `http://localhost:3000/login` 登录后进入规划页。账号通过 `backend/` 中的账号 CLI 管理（见上文「认证与账号 CLI」）。
+
+### 真实服务开关与预算
+
+- `backend/.env` 中 `TRAVEL_REAL_LLM_ENABLED` 与 `TRAVEL_REAL_MCP_ENABLED` 当前为 `false`（离线模式）。人工验收真实业务时改为 `true` 并重启后端；改动前请确认方舟与高德 Key 有效、预算配置符合预期（现有默认值见 [环境模板](backend/.env.example)，模型为 `doubao-seed-2.0-mini`，端点为方舟 Agent Plan `/api/plan/v3`）。
+- **已知供应商风险**：方舟 Agent Plan 端点与原生 JSON Schema、关闭思考的组合支持未获供应商确认，历史真实运行出现过一次根因未明的 HTTP 400（详见验收记录）。若页面操作触发失败，任务会以稳定错误码终止并保留脱敏事件，可直接反馈。
+- 真实调用计费与配额以供应商控制台为准，本地计数仅为保护性预算。
+
+### 真实高德地图（待人工验收）
+
+地图默认关闭，正式行程显示文本占位。启用需人工确认高德 JS API 使用许可、域名白名单与配额后，在 `frontend/` 环境中设置 `AMAP_MAP_ENABLED=1`、构建期 `NEXT_PUBLIC_AMAP_JS_API_KEY` 与仅服务端的 `AMAP_JS_SECURITY_CODE`，再重启前端。后端无需签发任何许可（无先导门禁时 `map_sdk_allowed` 自动放行）。SDK 请求经同源安全代理转发，仅允许两条白名单路径，安全密钥在响应中被脱敏。启用方式与验收项详见 [验收记录](docs/ACCEPTANCE.md) Phase 4.8-C 方案。
+
+### 验收范围提示
+
+- 已通过累计真实验收：登录/退出、首次规划、行程问答、延长停留、工作区状态。
+- 待人工重点验收：明确指定景点替换、单次撤销、完整修改链路、真实地图交互。
+- 行程质量已知边界：营业时间未核实、门票与总价可能未知、交通占比可能偏高（数据源限制，非缺陷）。

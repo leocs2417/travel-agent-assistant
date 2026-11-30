@@ -62,3 +62,16 @@ describe("AMap server proxy", () => {
     expect(init.headers).toBeUndefined();
   });
 });
+
+it("keeps the map upstream closed for an authenticated pilot session", async () => {
+  enable();
+  const fetch = vi
+    .fn()
+    .mockResolvedValue(
+      new Response("{}", { headers: { "X-Travel-Map-Disabled": "pilot" } }),
+    );
+  vi.stubGlobal("fetch", fetch);
+  const path = "v4/map/styles";
+  expect((await GET(request(path), params(path))).status).toBe(404);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});

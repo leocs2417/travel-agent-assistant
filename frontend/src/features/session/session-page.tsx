@@ -35,7 +35,7 @@ export function SessionPage({
   const router = useRouter();
   const account = useAuthStore((store) => store.account);
   const expired = useAuthStore((store) => store.expired);
-  const { snapshot, loading } = useWorkspaceStore();
+  const { snapshot, loading, mapAllowed } = useWorkspaceStore();
   const { task, connection, pendingChat } = useTaskStore();
   const [operation, setOperation] = useState<"chat" | "undo" | null>(null);
   const [chatError, setChatError] = useState("");
@@ -69,7 +69,11 @@ export function SessionPage({
     const read = ++workspaceReads.current;
     const data = await api<WorkspaceResponse>("/workspace", { signal });
     if (signal?.aborted || read !== workspaceReads.current) return;
-    useWorkspaceStore.setState({ snapshot: data.workspace, loading: false });
+    useWorkspaceStore.setState({
+      snapshot: data.workspace,
+      loading: false,
+      mapAllowed: data.map_sdk_allowed !== false,
+    });
     const { task: previous, pendingChat: pending } = useTaskStore.getState();
     if (
       pending &&
@@ -414,7 +418,7 @@ export function SessionPage({
         undo: undoChat,
         reconcile,
       }}
-      MapView={mapEnabled ? AmapView : undefined}
+      MapView={mapEnabled && mapAllowed ? AmapView : undefined}
       onCancel={() =>
         action(async (signal) => {
           if (!task) return;

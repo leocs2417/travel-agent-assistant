@@ -6,13 +6,26 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationInfo,
+    field_validator,
+)
+from pydantic_core import PydanticCustomError
 
+from app.domain.cities import city_choices
+from app.domain.opening import visit_within_opening
 from app.tools.models import POI, Mode, RouteResult, WeatherDay, same_city
 
 BEIJING = ZoneInfo("Asia/Shanghai")
 ShortText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)
+]
+ReviewExplanation = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=512)
 ]
 Money = Annotated[
     Decimal, Field(ge=0, max_digits=10, decimal_places=2, allow_inf_nan=False)
@@ -30,12 +43,24 @@ class Contract(BaseModel):
 
 
 class TravelRequirements(Contract):
-    city: Annotated[
-        str,
-        StringConstraints(
-            strip_whitespace=True, min_length=2, max_length=32, pattern=r"^[\p{Han}]+$"
-        ),
-    ]
+    city: str
+
+    @field_validator("city")
+    @classmethod
+    def recognized_city(cls, value: str) -> str:
+        choices = city_choices(value)
+        if len(choices) > 1:
+            raise PydanticCustomError(
+                "city_ambiguous",
+                "城市名称有歧义，请明确选择：{choices}",
+                {"choices": "、".join(choices)},
+            )
+        if not choices:
+            raise PydanticCustomError(
+                "city_not_supported", "请输入一个有效的中国大陆城市"
+            )
+        return choices[0]
+
     departure: LocalDate
     days: Annotated[int, Field(strict=True, ge=1, le=7)]
     travelers: Annotated[int, Field(strict=True, ge=1)] = 1
@@ -170,6 +195,7 @@ IssueCode = Literal[
     "ACCOMMODATION_UNKNOWN",
     "COSTS_UNKNOWN",
     "OPENING_UNVERIFIED",
+    "OPENING_CONFLICT",
     "FOOD_UNKNOWN",
 ]
 
@@ -180,7 +206,14 @@ class ValidationIssue(Contract):
     date: LocalDate | None = None
     poi_id: str | None = None
     route_ids: tuple[str, str] | None = None
-    suggestion: ShortText
+    suggestion: ReviewExplanation
+
+    @field_validator("suggestion")
+    @classmethod
+    def limit_non_semantic_suggestion(cls, value: str, info: ValidationInfo) -> str:
+        if info.data.get("code") != "SEMANTIC" and len(value) > 160:
+            raise ValueError("Non-semantic suggestions must not exceed 160 characters")
+        return value
 
 
 class SemanticReview(Contract):
@@ -191,7 +224,7 @@ class SemanticReview(Contract):
     arrangement_reasonable: bool
     advice_in_scope: bool
     affected_dates: tuple[LocalDate, ...] = Field(max_length=7)
-    explanation: ShortText
+    explanation: ReviewExplanation
 
 
 class PlanningResult(Contract):
@@ -492,6 +525,28 @@ def itinerary_issues(
             issues.append(
                 issue("TIME_CONFLICT", "Supply each adjacent route", day=day.date)
             )
+        for visit in visits:
+            poi = visit.poi
+            assert poi is not None
+            within = visit_within_opening(
+                poi.opening_hours
+                if poi.opening_hours_source == "amap_opentime_week"
+                else None,
+                visit.start,
+                visit.end,
+            )
+            if within is not True:
+                issues.append(
+                    issue(
+                        "OPENING_CONFLICT" if within is False else "OPENING_UNVERIFIED",
+                        "Reschedule the visit within opening hours or replace the POI"
+                        if within is False
+                        else "Verify opening times before travel",
+                        day=day.date,
+                        poi_id=poi.id,
+                        warning=within is None,
+                    )
+                )
         for previous, next_visit, leg in zip(visits, visits[1:], day.transport):
             assert previous.poi is not None and next_visit.poi is not None
             plan = leg.route

@@ -1,3 +1,4 @@
+import { cityChoices } from "./cities";
 import { z } from "zod";
 import { beijingToday } from "@/lib/presentation";
 import { interests, type PlanIntent, type Requirements } from "@/lib/contracts";
@@ -14,10 +15,17 @@ function validDate(value: string, today: string): boolean {
 
 export function planSchema(today = beijingToday()) {
   return z.object({
-    city: z
-      .string()
-      .trim()
-      .regex(/^\p{Script=Han}{2,32}$/u, "请输入 2–32 个汉字的单个城市"),
+    city: z.string().transform((value, ctx) => {
+      const choices = cityChoices(value);
+      if (choices.length === 1) return choices[0];
+      ctx.addIssue({
+        code: "custom",
+        message: choices.length
+          ? "城市名称有歧义，请明确选择：" + choices.join("、")
+          : "请输入一个有效的中国大陆城市",
+      });
+      return z.NEVER;
+    }),
     departure: z
       .string()
       .refine(

@@ -1,13 +1,15 @@
 import asyncio
+import json
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
+import openai
 import pytest
 from test_planning import TODAY, MapFixture, ModelFixture
-from test_revision import PASS, RevisionModel, adapters, intent, patch
+from test_revision import RevisionModel, adapters
 from test_task_management import (
     BASE,
     ORIGIN,
@@ -25,6 +27,8 @@ from app.agent.planning import NodeEvent, plan_trip
 from app.agent.revision import revise_trip
 from app.domain.planning import PlanningResult, TravelRequirements
 from app.domain.revision import RevisionResult
+from app.llm.client import OpenAITransport
+from app.pilot import PilotBudget
 from app.services.task_manager import ChatInput, conversation_context
 
 
@@ -140,29 +144,28 @@ class GraphBackend:
         progress: Callable[[NodeEvent], None],
     ) -> RevisionResult:
         self.inputs.append(chat)
-        classification = intent("QUERY", query_topics=["visits"])
-        script: list[dict[str, Any] | str]
-        if chat.message == "这里":
-            classification = intent("CLARIFY")
-        elif chat.message == "改为两人，同时多停留":
-            classification = intent(fixed_fields=["travelers"])
-        if chat.message.startswith("停留"):
+        day = chat.business.itinerary.days[0]
+        first = next(item for item in day.items if item.poi)
+        assert first.poi
+        proposal: dict[str, Any] | str
+        if chat.message in {"换城市", "改为两人，同时多停留"}:
+            proposal = {"kind": "UNSUPPORTED", "reason": "fixed_conditions"}
+        elif chat.message == "这里":
+            proposal = {"kind": "CLARIFY", "question": "想调整哪一天？"}
+        elif chat.message.startswith("停留"):
             minutes = int(chat.message.removeprefix("停留"))
-            ids = [
-                item.poi.id
-                for item in chat.business.itinerary.days[0].items
-                if item.poi
-            ]
-            script = [
-                intent(requirements={"budget_cny": str(minutes * 10)}),
-                patch(ids, minutes=minutes),
-                PASS,
-            ]
+            old = int((first.end - first.start).total_seconds() // 60)
+            proposal = {
+                "kind": "ADJUST_DURATION",
+                "date": str(day.date),
+                "poi_id": first.poi.id,
+                "delta_minutes": minutes - old,
+            }
         elif chat.message == "格式失败":
-            script = ["broken JSON"]
+            proposal = "broken JSON"
         else:
-            script = [classification]
-        model, task, tools = adapters(RevisionModel(script), self.maps)
+            proposal = {"kind": "QUERY", "topic": "visits", "date": str(day.date)}
+        model, task, tools = adapters(RevisionModel([proposal]), self.maps)
         task.user_id, task.deadline = user_id, deadline
         result = await revise_trip(
             chat.business.itinerary,
@@ -214,16 +217,19 @@ async def test_real_revision_sse_atomic_commit_and_single_undo(tmp_path: Path) -
                 stages.add(final["stage"])
             final = await stream.event()
         assert {
-            "classify_intent",
-            "resolve_scope",
-            "revise_itinerary",
-            "validate_revision",
+            "parse_operation",
+            "validate_operation",
+            "execute_operation",
+            "validate_candidate",
         } <= stages
         assert final["task_type"] == "chat" and final["sequence"] > task["sequence"]
         assert "conversation" not in final and "itinerary" not in final
         changed = (await client.get(BASE + "/workspace")).json()["workspace"]
         assert changed["revision"] == 2 and changed["can_undo"]
-        assert changed["requirements"]["budget_cny"] == "750"
+        assert (
+            changed["requirements"]["budget_cny"]
+            == original["requirements"]["budget_cny"]
+        )
         assert changed["constraints"] == original["constraints"]
         assert [x["kind"] for x in changed["conversation"]] == ["MODIFY", "MODIFY"]
         assert "undo_snapshot" not in changed
@@ -249,7 +255,8 @@ async def test_real_revision_sse_atomic_commit_and_single_undo(tmp_path: Path) -
         modified = (await client.get(BASE + "/workspace")).json()["workspace"]
         assert (
             modified["revision"] == 3
-            and modified["requirements"]["budget_cny"] == "900"
+            and modified["requirements"]["budget_cny"]
+            == original["requirements"]["budget_cny"]
         )
         await finish(app, await chat_task(client, "格式失败", 3))
         assert (await client.get(BASE + "/workspace")).json()["workspace"] == modified
@@ -453,3 +460,305 @@ async def test_chat_visible_history_and_model_context_are_bounded(
         assert read["conversation"][0]["content"] == "问题 2"
         context = conversation_context(workspace)
         assert len(context) == 6 and context[0].user == "问题 8"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("message", "intent_kind", "target", "actual_result"),
+    [
+        ("第一天去哪里？", "QUERY", "finalize_result", "query"),
+        ("第一天安排了哪些景点？", "QUERY", "finalize_result", "query"),
+        ("停留75", "ADJUST_DURATION", "finalize_result", "modify"),
+        ("这里", "CLARIFY", "finalize_result", "clarify"),
+        ("换城市", "UNSUPPORTED", "finalize_result", "unsupported"),
+        ("改为两人，同时多停留", "UNSUPPORTED", "finalize_result", "unsupported"),
+    ],
+)
+async def test_pilot_query_step_accepts_only_query_and_preserves_workspace(
+    tmp_path: Path, message: str, intent_kind: str, target: str, actual_result: str
+) -> None:
+    graph = GraphBackend()
+    app, users, _ = setup(tmp_path, graph.plan, reviser=graph.revise)
+    owner = next(user.id for user in users.read().users if user.username == "alice")
+    pilot = PilotBudget(owner, datetime.now(UTC) + timedelta(hours=1))
+    pilot.directory = tmp_path
+    async with app.router.lifespan_context(app), client_for(app, "alice") as client:
+        manager = manager_for(app)
+        manager.pilot = pilot
+        plan_id = await submit(client, days=2)
+        await finish(app, plan_id)
+        original = (await client.get(BASE + "/workspace")).json()["workspace"]
+        assert original["revision"] == 1
+        assert pilot.position == 1
+        workspace = next(iter(manager.state.workspaces.by_session.values()))
+        workspace.undo_snapshot = workspace.business
+        previous_undo = workspace.undo_snapshot
+
+        rejected = await client.post(
+            BASE + "/agent/plan",
+            headers=ORIGIN,
+            json=PLAN | {"days": 2, "confirm_replace": True},
+        )
+        assert rejected.status_code == 409
+        assert rejected.json()["error"]["code"] == "PILOT_NOT_AUTHORIZED"
+
+        identity = await chat_task(client, message, 1)
+        await finish(app, identity)
+        task = (await client.get(BASE + f"/tasks/{identity}")).json()
+        current = (await client.get(BASE + "/workspace")).json()["workspace"]
+        assert current["revision"] == original["revision"]
+        assert current["itinerary"] == original["itinerary"]
+        assert workspace.undo_snapshot is previous_undo
+        assert current["can_undo"]
+        summary = json.loads((tmp_path / f"task-{identity}.json").read_text())
+        route = next(
+            event
+            for event in summary["events"]
+            if event["kind"] == "revision_operation"
+        )
+        assert (
+            route["operation"] == intent_kind
+            and route["graph_node"] == "parse_operation"
+        )
+        stops = [event for event in summary["events"] if event["kind"] == "pilot_stop"]
+        if actual_result == "query":
+            assert task["status"] == "SUCCEEDED"
+            assert target == task["stage"]
+            assert [x["kind"] for x in current["conversation"]] == ["QUERY", "QUERY"]
+            assert not stops and pilot.position == 2
+            if message == "第一天安排了哪些景点？":
+                reply = current["conversation"][-1]["content"]
+                for day_index, day in enumerate(current["itinerary"]["days"]):
+                    for item in day["items"]:
+                        if item["poi"]:
+                            assert (item["poi"]["name"] in reply) == (day_index == 0)
+        else:
+            assert task["status"] == "FAILED"
+            assert task["error"]["code"] == "PILOT_STOPPED"
+            assert current["conversation"] == original["conversation"]
+            assert pilot.stopped
+            assert len(stops) == 1
+            assert stops[0]["rule"] == "result_kind_mismatch"
+            assert stops[0]["expected_result"] == "query"
+            assert stops[0]["actual_result"] == actual_result
+            assert stops[0]["node"] == task["stage"]
+            assert stops[0]["budget"]["step"] == "query"
+            assert stops[0]["budget"]["step_remaining"]["tokens"] == 36000
+
+
+@pytest.mark.asyncio
+async def test_revision_contract_mock_http_t04_to_t07(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    graph = GraphBackend()
+    wire: list[str] = []
+    stages: list[str] = []
+
+    async def revise(
+        chat: ChatInput,
+        *,
+        task_id: str,
+        user_id: str,
+        deadline: float,
+        progress: Callable[[NodeEvent], None],
+    ) -> RevisionResult:
+        baseline = chat.business.itinerary
+        first = baseline.days[0]
+        ordinary = {"date": str(first.date)}
+        visits = [item.poi.id for item in first.items if item.poi]
+        proposal: dict[str, Any]
+        if chat.message == "我想换一个地方":
+            proposal = ordinary | {
+                "kind": "REPLACE_POI",
+                "question": "synthetic-private-response",
+            }
+        elif "哪些景点" in chat.message:
+            proposal = ordinary | {"kind": "QUERY", "topic": "visits"}
+        elif "延长" in chat.message or "少留" in chat.message:
+            proposal = ordinary | {
+                "kind": "ADJUST_DURATION",
+                "poi_id": visits[0],
+                "delta_minutes": 30 if "少留" in chat.message else 15,
+            }
+        else:
+            occupied = {
+                item.poi.id for day in baseline.days for item in day.items if item.poi
+            }
+            new = next(str(i) for i in range(40) if str(i) not in occupied)
+            proposal = ordinary | {
+                "kind": "REPLACE_POI",
+                "poi_id": visits[-1],
+                "target_name": f"合成景点{new}",
+            }
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content)
+            assert request.url.host == "mock.invalid"
+            native = body["response_format"]
+            assert native["type"] == "json_schema"
+            schema = native["json_schema"]["schema"]
+            assert (
+                schema["title"] == "RevisionOperation"
+                and not schema["additionalProperties"]
+            )
+            wire.append(str(proposal["kind"]))
+            return httpx.Response(
+                200,
+                json={
+                    "id": "mock",
+                    "created": 0,
+                    "model": "synthetic",
+                    "object": "chat.completion",
+                    "choices": [
+                        {
+                            "index": 0,
+                            "finish_reason": "stop",
+                            "message": {
+                                "role": "assistant",
+                                "content": json.dumps(proposal),
+                            },
+                        }
+                    ],
+                },
+            )
+
+        sdk = openai.AsyncOpenAI(
+            api_key="synthetic-only",
+            base_url="https://mock.invalid/v1",
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond)),
+        )
+        transport = OpenAITransport(sdk)
+        model, task, tools = adapters(RevisionModel([]), graph.maps)
+        model.transport = transport
+        task.user_id, task.deadline = user_id, deadline
+
+        def capture_progress(event: NodeEvent) -> None:
+            if chat.message == "我想换一个地方" and event.status == "started":
+                stages.append(event.node)
+            progress(event)
+
+        try:
+            return await revise_trip(
+                baseline,
+                chat.business.constraints,
+                chat.message,
+                task_id=task_id,
+                model=model,
+                model_task=task,
+                tools=tools,
+                progress=capture_progress,
+            )
+        finally:
+            await transport.aclose()
+
+    app, _, _ = setup(tmp_path, graph.plan, reviser=revise)
+    async with app.router.lifespan_context(app), client_for(app, "alice") as client:
+        await finish(app, await submit(client, days=2))
+
+        async def workspace() -> dict[str, Any]:
+            data = (await client.get(BASE + "/workspace")).json()["workspace"]
+            assert isinstance(data, dict)
+            return data
+
+        def visits(day: dict[str, Any]) -> list[dict[str, Any]]:
+            return [item for item in day["items"] if item["poi"]]
+
+        original = await workspace()
+        before_tools = len(graph.maps.calls)
+        query = await chat_task(client, "第一天安排了哪些景点？", 1)
+        await finish(app, query)
+        queried = await workspace()
+        assert (
+            queried["revision"] == 1 and queried["itinerary"] == original["itinerary"]
+        )
+        assert queried["conversation"][-1]["kind"] == "QUERY"
+
+        edit = await chat_task(client, "延长第一天第一个景点15分钟", 1)
+        await finish(app, edit)
+        extended = await workspace()
+        assert extended["revision"] == 2 and extended["can_undo"]
+        assert len(graph.maps.calls) == before_tools
+        first, second = original["itinerary"]["days"]
+        after, untouched = extended["itinerary"]["days"]
+        assert untouched == second
+        old_visits, changed_visits = visits(first), visits(after)
+        assert [v["poi"]["id"] for v in old_visits] == [
+            v["poi"]["id"] for v in changed_visits
+        ]
+        assert datetime.fromisoformat(
+            changed_visits[0]["end"]
+        ) - datetime.fromisoformat(old_visits[0]["end"]) == timedelta(minutes=15)
+        assert [r["route"] for r in after["transport"]] == [
+            r["route"] for r in first["transport"]
+        ]
+
+        live = next(iter(manager_for(app).state.workspaces.by_session.values()))
+        previous_undo = live.undo_snapshot
+        assert previous_undo is not None
+        name = changed_visits[0]["poi"]["name"]
+        await finish(app, await chat_task(client, f"{name}少留半小时", 2))
+        guarded = await workspace()
+        assert live.undo_snapshot is previous_undo
+        assert guarded["conversation"][-1]["kind"] == "CLARIFY"
+        for field in (
+            "revision",
+            "itinerary",
+            "constraints",
+            "requirements",
+            "can_undo",
+        ):
+            assert guarded[field] == extended[field]
+        assert len(graph.maps.calls) == before_tools
+
+        invalid = await chat_task(client, "我想换一个地方", 2)
+        await finish(app, invalid)
+        failure = (await client.get(BASE + f"/tasks/{invalid}")).json()
+        assert failure["status"] == "FAILED"
+        assert failure["error"]["code"] == "MODEL_FORMAT_ERROR"
+        assert "重新描述" in failure["error"]["message"]
+        assert not failure["error"]["retryable"]
+        assert stages == ["parse_operation", "finalize_result"]
+        assert await workspace() == guarded
+        assert live.undo_snapshot is previous_undo
+        assert len(graph.maps.calls) == before_tools
+        assert wire == ["QUERY", "ADJUST_DURATION", "ADJUST_DURATION", "REPLACE_POI"]
+        diagnostic = next(
+            json.loads(line.split("model format diagnostic ", 1)[1])
+            for line in caplog.messages
+            if line.startswith("model format diagnostic ")
+        )
+        assert diagnostic["graph_node"] == "parse_operation"
+        assert diagnostic["issues"] == [
+            {
+                "type": "revision_branch_fields",
+                "path": [],
+                "missing_fields": ["poi_id"],
+                "forbidden_fields": ["question"],
+            }
+        ]
+        assert "synthetic-private-response" not in caplog.text
+
+        swap = await chat_task(client, "替换第一天最后一个景点", 2)
+        await finish(app, swap)
+        replaced = await workspace()
+        assert replaced["revision"] == 3 and replaced["itinerary"]["days"][1] == second
+        assert (
+            visits(replaced["itinerary"]["days"][0])[-1]["poi"]
+            != changed_visits[-1]["poi"]
+        )
+        sent = [name for name, _ in graph.maps.calls[before_tools:]]
+        assert sent.count("maps_text_search") == sent.count("maps_search_detail") == 1
+        assert sum(name.startswith("maps_direction") for name in sent) == 1
+
+        assert (await undo_request(client, 3)).status_code == 200
+        restored = await workspace()
+        assert restored["revision"] == 4 and not restored["can_undo"]
+        for field in ("itinerary", "constraints", "requirements", "warnings"):
+            assert restored[field] == extended[field]
+    assert wire == [
+        "QUERY",
+        "ADJUST_DURATION",
+        "ADJUST_DURATION",
+        "REPLACE_POI",
+        "REPLACE_POI",
+    ]

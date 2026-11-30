@@ -13,7 +13,13 @@ from openai.types.chat import ChatCompletionMessageParam
 from pydantic import ValidationError
 
 from app.agent.planning import NodeEvent, plan_trip
-from app.domain.planning import BEIJING, PlanningResult, TravelRequirements
+from app.domain.planning import (
+    BEIJING,
+    PlanningResult,
+    SemanticReview,
+    TravelRequirements,
+    issue,
+)
 from app.llm.client import ModelClient, ModelLimits, ModelReply, ModelTask
 from app.tool_resources import CumulativeLimits, ErrorCode, UsageLedger
 from app.tools.executor import ToolExecutor, ToolLimits
@@ -118,6 +124,8 @@ class ModelFixture:
         self.bad_format = False
         self.need = False
         self.semantic_hard_fail = False
+        self.semantic_explanation = "合成评估"
+        self.semantic_preferences_matched = True
         self.delayed = False
         self.entered = asyncio.Event()
         self.conflict = False
@@ -199,13 +207,13 @@ class ModelFixture:
             assert title == "SemanticReview"
             response = {
                 "hard_needs_satisfied": not self.semantic_hard_fail,
-                "preferences_matched": True,
+                "preferences_matched": self.semantic_preferences_matched,
                 "pace_matched": True,
                 "accommodation_reasonable": True,
                 "arrangement_reasonable": True,
                 "advice_in_scope": True,
                 "affected_dates": [],
-                "explanation": "合成评估",
+                "explanation": self.semantic_explanation,
             }
         return ModelReply(json.dumps(response))
 
@@ -518,3 +526,95 @@ async def test_initial_empty_search_uses_bounded_supplement() -> None:
         "景点",
         "公园",
     ]
+
+
+class OpeningMap(MapFixture):
+    async def call_tool(
+        self, name: str, arguments: dict[str, object]
+    ) -> CallToolResult:
+        response = await super().call_tool(name, arguments)
+        if name == "maps_search_detail" and arguments["id"] == "0":
+            assert response.structuredContent is not None
+            response.structuredContent["opentime_week"] = "每天:08:00-09:00"
+        return response
+
+
+class OpeningRepairModel(ModelFixture):
+    async def complete(
+        self,
+        model: str,
+        messages: Sequence[ChatCompletionMessageParam],
+        schema: dict[str, Any] | None,
+        output_tokens: int,
+    ) -> ModelReply:
+        reply = await super().complete(model, messages, schema, output_tokens)
+        if (
+            schema
+            and schema["title"] == "ItineraryDraft"
+            and (sum(title == "ItineraryDraft" for title, _ in self.calls) > 1)
+        ):
+            assert reply.text is not None
+            draft = json.loads(reply.text)
+            draft["days"][0]["start_hour"] = 8
+            return ModelReply(json.dumps(draft))
+        return reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fix", [True, False])
+async def test_planning_opening_conflict_goes_through_bounded_repair(fix: bool) -> None:
+    result = await run(
+        request(days=1), OpeningRepairModel() if fix else ModelFixture(), OpeningMap()
+    )
+    if fix:
+        assert result.itinerary is not None
+        assert result.repairs == 1
+        first = next(item for item in result.itinerary.days[0].items if item.poi)
+        assert first.start.hour == 8 and first.end.hour == 9
+        assert any(issue.code == "OPENING_UNVERIFIED" for issue in result.issues)
+    else:
+        assert result.itinerary is None
+        assert result.repairs == 2
+        assert result.failure_code == "OPENING_CONFLICT"
+
+
+def test_semantic_review_native_schema_retains_core_constraints() -> None:
+    fields = SemanticReview.model_json_schema()["properties"]
+    assert fields["explanation"]["minLength"] == 1
+    assert fields["explanation"]["maxLength"] == 512
+    assert fields["affected_dates"]["maxItems"] == 7
+    verdict = {name: True for name, spec in fields.items() if spec["type"] == "boolean"}
+    assert len(verdict) == 6
+    valid = {**verdict, "explanation": "合" * 512, "affected_dates": []}
+    assert (
+        SemanticReview.model_validate_json(json.dumps(valid), strict=True).explanation
+        == "合" * 512
+    )
+    for invalid in (
+        {"hard_needs_satisfied": "true"},
+        {"affected_dates": ["2026-11-30"] * 8},
+        {"affected_dates": ["invalid"]},
+        {"explanation": "  "},
+    ):
+        with pytest.raises(ValidationError):
+            SemanticReview.model_validate_json(json.dumps(valid | invalid), strict=True)
+    with pytest.raises(ValidationError):
+        issue("TIME_CONFLICT", "合" * 161)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [120, 160, 161, 512, 513])
+async def test_planning_semantic_explanation_length(size: int) -> None:
+    model = ModelFixture()
+    model.semantic_preferences_matched = False
+    model.semantic_explanation = "合" * size
+    result = await run(request(days=2), model, MapFixture())
+    if size > 512:
+        assert result.failure_code == "MODEL_FORMAT_ERROR"
+        assert result.itinerary is None
+    else:
+        assert result.status == "success"
+        assert [i.suggestion for i in result.issues if i.code == "SEMANTIC"] == [
+            "合" * size
+        ]
+    assert result.format_repairs == 0

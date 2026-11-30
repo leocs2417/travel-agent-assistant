@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     task_shutdown_timeout_seconds: Annotated[
         float, Field(gt=0, allow_inf_nan=False)
     ] = 5
+    pilot_permit_path: Path | None = None
     environment: Literal["development", "production"] = "production"
     cookie_secure: bool | None = None
     allowed_origins: tuple[str, ...] = ("http://localhost:3000",)
@@ -38,6 +39,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def require_secure_production_cookie(self) -> "Settings":
+        if self.pilot_permit_path is not None and self.environment != "development":
+            raise ValueError("Pilot permit requires a separate development process")
         if self.environment == "production" and self.cookie_secure is False:
             raise ValueError("Production session cookies require Secure")
         return self

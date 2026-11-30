@@ -85,6 +85,7 @@ test("browser to FastAPI, real Graph, SSE and atomic workspace", async ({
   await login(page);
   await expect(page).toHaveURL(/\/plan$/);
   await prepare(page, "1", "测试暂停规划");
+  await page.getByLabel(/总预算/).fill("1");
   const id = await submit(page);
   await expect(page).toHaveURL(/\/workspace$/);
   await expect(page.getByText("核对旅行需求", { exact: true })).toBeVisible();
@@ -144,6 +145,9 @@ test("browser to FastAPI, real Graph, SSE and atomic workspace", async ({
   await expect(page.getByText(/公共观景平台访客入口/)).toBeVisible();
   await expect(page.getByText("当天预报不可用")).toBeVisible();
   await page.getByText("估算小计", { exact: true }).click();
+  await expect(
+    page.getByText("已知项目的估算小计已超出预算目标。"),
+  ).toBeVisible();
   await expect(page.getByText("未知／未计入").first()).toBeVisible();
 
   await page.getByRole("link", { name: "新建行程" }).click();

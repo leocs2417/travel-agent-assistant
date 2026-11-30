@@ -33,9 +33,24 @@ class ErrorCode(StrEnum):
     MODEL_FORMAT_ERROR = "MODEL_FORMAT_ERROR"
 
 
+@dataclass(frozen=True)
+class VendorStatus:
+    """Desensitized transport-failure context for error observation.
+
+    Carries only the HTTP status, the vendor error code, and the vendor
+    request association id. Never a message body, request payload, key,
+    or user data.
+    """
+
+    http_status: int
+    vendor_code: str | None
+    request_id: str | None
+
+
 class AdapterError(Exception):
-    def __init__(self, code: ErrorCode) -> None:
+    def __init__(self, code: ErrorCode, detail: VendorStatus | None = None) -> None:
         self.code = code
+        self.detail = detail
         super().__init__(code.value)
 
 

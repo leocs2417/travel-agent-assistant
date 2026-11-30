@@ -37,3 +37,22 @@ test("matches Beijing business dates and 1–7 day bounds", () => {
   expect(buildPlanIntent(result, false)).not.toHaveProperty("confirm_replace");
   expect(buildPlanIntent(result, true).confirm_replace).toBe(true);
 });
+
+test("accepts mainland city aliases and reports ambiguity and invalid input", () => {
+  const today = "2026-11-29";
+  const schema = planSchema(today);
+  const parse = (city: string) =>
+    schema.safeParse({ ...planDefaults(today), city });
+  for (const [alias, city] of [
+    [" 北京市 ", "北京"],
+    ["广东省广州市", "广州"],
+    ["石河子", "石河子市"],
+    ["阿坝州", "阿坝藏族羌族自治州"],
+  ])
+    expect(parse(alias)).toMatchObject({ success: true, data: { city } });
+  for (const city of ["北京上海", "北京、上海", "东京", "香港", "不存在市"])
+    expect(parse(city).error?.issues[0]?.message).toContain(
+      "有效的中国大陆城市",
+    );
+  expect(parse("大理").error?.issues[0]?.message).toContain("歧义");
+});

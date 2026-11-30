@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -7,6 +7,7 @@ from app.config import ROOT, PositiveSeconds
 from app.tool_resources import CumulativeLimits
 
 PositiveFloat = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+ThinkingMode = Literal["enabled", "disabled"]
 RetryCount = Annotated[int, Field(ge=0, le=1)]
 DEFAULT_LLM_MODEL = "glm-5.3-flash"
 
@@ -22,6 +23,7 @@ class ToolSettings(BaseSettings):
     llm_model: str = DEFAULT_LLM_MODEL
     llm_api_key: SecretStr | None = None
     llm_native_schema_verified: bool | None = None
+    llm_thinking_mode: ThinkingMode | None = None
     llm_timeout_seconds: PositiveFloat | None = None
     llm_task_calls: PositiveSeconds | None = None
     llm_task_tokens: PositiveSeconds | None = None

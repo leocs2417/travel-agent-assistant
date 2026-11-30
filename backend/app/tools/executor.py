@@ -13,6 +13,7 @@ from typing import Literal, cast
 
 import httpx
 
+from app.observation import count, record
 from app.tool_resources import AdapterError, ErrorCode, UsageLedger, backoff, remaining
 from app.tool_settings import ToolSettings
 from app.tools.mcp_client import (
@@ -95,11 +96,16 @@ class ToolExecutor:
     """Construct once per application/event loop, then create isolated task views."""
 
     def __init__(
-        self, factory: SessionFactory, limits: ToolLimits, ledger: UsageLedger
+        self,
+        factory: SessionFactory,
+        limits: ToolLimits,
+        ledger: UsageLedger,
+        grant_wire: Callable[[str], None] | None = None,
     ) -> None:
         self.factory = factory
         self.limits = limits
         self.ledger = ledger
+        self.grant_wire = grant_wire
         self._slots = asyncio.Semaphore(limits.concurrency)
         self._rate_lock = asyncio.Lock()
         self._next_send = 0.0
@@ -109,6 +115,7 @@ class ToolExecutor:
         cls,
         settings: ToolSettings,
         before_send: Callable[[httpx.Request], Awaitable[None]] | None = None,
+        grant_wire: Callable[[str], None] | None = None,
     ) -> "ToolExecutor":
         if not settings.real_mcp_enabled or settings.mcp_qps is None:
             raise ValueError("Real MCP transport is disabled")
@@ -124,6 +131,7 @@ class ToolExecutor:
                 settings.mcp_qps,
             ),
             UsageLedger(settings.mcp_limits(), ErrorCode.TOOL_BUDGET_EXCEEDED),
+            grant_wire,
         )
 
     @asynccontextmanager
@@ -242,11 +250,17 @@ class DomainTools:
 
     async def _reserve(self, name: str) -> None:
         self._check_task_budget(name)
-        await self._executor._pace(self._deadline)
+        started = monotonic()
+        try:
+            await self._executor._pace(self._deadline)
+        finally:
+            record("mcp_qps_wait", tool=name, elapsed_seconds=monotonic() - started)
         self._executor.ledger.reserve(self._user_id)
         self.stats.business_calls += 1
         if name == SEARCH:
             self.stats.keyword_searches += 1
+        if self._executor.grant_wire is not None:
+            self._executor.grant_wire(name)
 
     async def _invoke[T](
         self,
@@ -267,6 +281,7 @@ class DomainTools:
                     raise RuntimeError("Tool task is closed")
                 if key in self._cache:
                     self.stats.cache_hits += 1
+                    count("mcp_cache_hits")
                     return deepcopy(cast(T, self._cache[key]))
                 group = QUOTA_GROUPS[name]
                 blocked = self._blocked.get("all") or self._blocked.get(group)
@@ -286,6 +301,11 @@ class DomainTools:
                     succeeded = False
                     try:
                         async with self._executor._slots:
+                            record(
+                                "mcp_concurrency_wait",
+                                tool=name,
+                                elapsed_seconds=monotonic() - started,
+                            )
                             raw = await self._mcp.call(
                                 name,
                                 args,
@@ -311,6 +331,17 @@ class DomainTools:
                         ):
                             raise
                     finally:
+                        count("mcp_application_attempts")
+                        if not succeeded:
+                            count("mcp_application_failures")
+                        record(
+                            "mcp_attempt",
+                            tool=name,
+                            elapsed_seconds=monotonic() - started,
+                            success=succeeded,
+                            error=error,
+                            dispatched=self.stats.business_calls != dispatched,
+                        )
                         log.info(
                             "map tool invocation",
                             extra={
@@ -322,6 +353,10 @@ class DomainTools:
                             },
                         )
                     await backoff(self._deadline, 0.05, ErrorCode.TIMEOUT)
+        except AdapterError as exc:
+            if exc.code == ErrorCode.TOOL_BUDGET_EXCEEDED:
+                count("mcp_budget_rejected")
+            raise
         except TimeoutError:
             raise AdapterError(ErrorCode.TIMEOUT) from None
         raise AssertionError("unreachable")

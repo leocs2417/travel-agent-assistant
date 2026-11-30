@@ -108,6 +108,7 @@ class WorkspaceSnapshot(BaseModel):
 
 
 class WorkspaceResponse(BaseModel):
+    map_sdk_allowed: bool = Field(default=True, exclude_if=lambda allowed: allowed)
     status: Literal["empty", "ready"] = "empty"
     id: UUID | None = None
     revision: int | None = None

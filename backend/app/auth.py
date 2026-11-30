@@ -129,9 +129,11 @@ async def logout(request: Request) -> Response:
 
 
 @router.get("/auth/me")
-async def me(request: Request) -> AccountResponse:
+async def me(request: Request, response: Response) -> AccountResponse:
     state = state_for(request)
     async with state.lock:
         users = await state.refresh()
         session = active_session(request, state)
+        if state.settings.pilot_permit_path is not None:
+            response.headers["X-Travel-Map-Disabled"] = "pilot"
         return account_for(users[session.user_id])

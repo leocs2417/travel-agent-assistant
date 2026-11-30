@@ -15,7 +15,7 @@ from pydantic_settings import SettingsConfigDict
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import StreamingResponse
 from test_planning import MapFixture, ModelFixture
-from test_revision import PASS, RevisionModel, adapters, intent, patch
+from test_revision import RevisionModel, adapters
 
 from app.agent.planning import NodeEvent, plan_trip
 from app.agent.revision import revise_trip
@@ -119,25 +119,28 @@ async def revise(
     gate = asyncio.Event()
     gates[task_id] = gate
     day = chat.business.itinerary.days[0]
-    ids = [item.poi.id for item in day.items if item.poi]
+    first = next(item for item in day.items if item.poi)
+    assert first.poi
     script: list[dict[str, Any] | str]
     if "失败" in chat.message:
         script = ["invalid output"]
     elif "改成两人" in chat.message:
-        script = [intent(fixed_fields=["travelers"])]
+        script = [{"kind": "UNSUPPORTED", "reason": "fixed_conditions"}]
     elif chat.message == "调整一下":
-        script = [intent("CLARIFY", question="你想调整哪一天的行程？")]
+        script = [{"kind": "CLARIFY", "question": "你想调整哪一天的行程？"}]
     elif "分钟" in chat.message:
         minutes = 90 if "90" in chat.message else 75
-        classification = intent(
-            dates=[str(day.date)], requirements={"budget_cny": str(minutes * 10)}
-        )
-        proposal = patch(
-            ids[::-1] if minutes == 90 else ids, minutes=minutes, date=str(day.date)
-        )
-        script = [classification, proposal, PASS]
+        current = int((first.end - first.start).total_seconds() // 60)
+        script = [
+            {
+                "kind": "ADJUST_DURATION",
+                "date": str(day.date),
+                "poi_id": first.poi.id,
+                "delta_minutes": minutes - current,
+            }
+        ]
     else:
-        script = [intent("QUERY", dates=[str(day.date)], query_topics=["visits"])]
+        script = [{"kind": "QUERY", "date": str(day.date), "topic": "visits"}]
 
     class GatedRevision(RevisionModel):
         async def complete(
@@ -149,7 +152,7 @@ async def revise(
         ) -> ModelReply:
             if (
                 schema is not None
-                and schema["title"] == "RevisionPatch"
+                and schema["title"] == "RevisionOperation"
                 and "暂停" in chat.message
             ):
                 await gate.wait()

@@ -33,6 +33,8 @@ export interface Poi {
   city: string;
   category: string | null;
   coordinate: { longitude: number; latitude: number };
+  /** Structured admin-code evidence; null when the upstream detail omits it. */
+  adcode: string | null;
   opening_hours: string | null;
   ticket_price: null;
   source: "amap_mcp";

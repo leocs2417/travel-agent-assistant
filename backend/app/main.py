@@ -12,7 +12,8 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.auth import ApiError, router
-from app.config import Settings
+from app.config import ROOT, Settings
+from app.pilot import PilotBudget
 from app.services.task_manager import (
     Planner,
     RealPlanner,
@@ -22,6 +23,7 @@ from app.services.task_manager import (
 )
 from app.state import ApplicationState, Clock, utc_now
 from app.task_api import router as task_router
+from app.tool_settings import ToolSettings
 from app.users import UserConfigError, hash_password
 
 API_V1_PREFIX = "/api/v1"
@@ -59,8 +61,25 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         state = ApplicationState(config, clock)
         app.state.application = state
+        pilot = None
+        if config.pilot_permit_path is not None:
+            if planner is not None or reviser is not None:
+                raise RuntimeError("Pilot requires the guarded real planner")
+            try:
+                services = ToolSettings()
+            except ValueError:
+                raise RuntimeError("Pilot service configuration is invalid") from None
+            if not (
+                services.real_llm_enabled
+                and services.real_mcp_enabled
+                and services.use_native_schema
+            ):
+                raise RuntimeError(
+                    "Pilot requires both real services and native JSON Schema"
+                )
+            pilot = PilotBudget.arm(ROOT / config.pilot_permit_path, state.users)
         manager = TaskManager(
-            state, planner if planner is not None else RealPlanner(), reviser
+            state, planner if planner is not None else RealPlanner(pilot), reviser
         )
         app.state.task_manager = manager
         app.state.dummy_password_hash = await asyncio.to_thread(
@@ -153,8 +172,16 @@ def create_app(
 
     @application.exception_handler(RequestValidationError)
     async def validation_error(
-        request: Request, _error: RequestValidationError
+        request: Request, error: RequestValidationError
     ) -> JSONResponse:
+        for entry in error.errors():
+            if entry["loc"] == ("body", "city") and entry["type"] in {
+                "city_ambiguous",
+                "city_not_supported",
+            }:
+                return error_response(
+                    request, ApiError(422, "invalid_request", entry["msg"])
+                )
         return error_response(request, ApiError(422, "invalid_request", "请求格式无效"))
 
     @application.exception_handler(StarletteHTTPException)
