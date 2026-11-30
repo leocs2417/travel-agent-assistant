@@ -290,11 +290,7 @@ export function Workspace({
                   type="button"
                   key={entry.date}
                   aria-pressed={i === activeIndex}
-                  onClick={(event) => {
-                    event.currentTarget.scrollIntoView({
-                      block: "nearest",
-                      inline: "nearest",
-                    });
+                  onClick={() => {
                     setIndex(i);
                     setSelected(null);
                   }}
