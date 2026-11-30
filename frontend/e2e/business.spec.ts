@@ -69,7 +69,7 @@ test("browser to FastAPI, real Graph, SSE and atomic workspace", async ({
   });
   await page.goto("/workspace");
   await expect(page).toHaveURL(/\/login$/);
-  const proxy = "/api/v1/_AMapService/";
+  const proxy = "/_AMapService/";
   const noSession = await page.request.get(proxy + "v3/log/init");
   expect(noSession.status()).toBe(401);
   expect(await noSession.text()).toBe("");
@@ -84,6 +84,14 @@ test("browser to FastAPI, real Graph, SSE and atomic workspace", async ({
   ).toBeVisible();
   await login(page);
   await expect(page).toHaveURL(/\/plan$/);
+  const sessionCookies = await page
+    .context()
+    .cookies("http://localhost:3000" + proxy + "v3/log/init");
+  expect(
+    sessionCookies.filter((cookie) => cookie.name === "travel_session"),
+  ).toEqual([
+    expect.objectContaining({ path: "/", httpOnly: true, sameSite: "Lax" }),
+  ]);
   await prepare(page, "1", "测试暂停规划");
   await page.getByLabel(/总预算/).fill("1");
   const id = await submit(page);
@@ -192,7 +200,12 @@ test("browser to FastAPI, real Graph, SSE and atomic workspace", async ({
   await page.getByRole("button", { name: "清除行程" }).click();
   await expect(page.getByRole("heading", { name: "暂无行程" })).toBeVisible();
   await page.getByRole("button", { name: "用户菜单" }).click();
-  await page.getByRole("menuitem", { name: "退出登录" }).click();
+  const logout = page.getByRole("menuitem", { name: "退出登录" });
+  await expect(logout).toHaveCSS("display", "flex");
+  await expect(logout).toHaveCSS("align-items", "center");
+  await logout.click();
+  await expect(page).toHaveURL(/\/login$/);
+  expect((await page.request.get(proxy + "v3/log/init")).status()).toBe(401);
   await expect(page).toHaveURL(/\/login$/);
   await page.goto("/workspace");
   await expect(page).toHaveURL(/\/login$/);

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { GET } from "@/app/api/v1/%5FAMapService/[...path]/route";
+import { GET } from "@/app/%5FAMapService/[...path]/route";
 
 const request = (path: string, query = "") =>
-  new NextRequest("http://localhost:3000/api/v1/_AMapService/" + path + query, {
+  new NextRequest("http://localhost:3000/_AMapService/" + path + query, {
     headers: { cookie: "travel_session=synthetic" },
   });
 const params = (path: string) => ({

@@ -39,7 +39,7 @@ function loadMap() {
   if (!key) return Promise.reject(new Error("Map configuration missing"));
   loading ??= new Promise<SDK>((resolve, reject) => {
     browser()._AMapSecurityConfig = {
-      serviceHost: location.origin + "/api/v1/_AMapService",
+      serviceHost: location.origin + "/_AMapService",
     };
     const script = document.createElement("script");
     script.src =

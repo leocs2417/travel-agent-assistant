@@ -59,8 +59,10 @@ def test_cookie_origin_validation_and_rate_limit(tmp_path: Path) -> None:
         response = client.post("/api/v1/auth/login", json=valid, headers=ORIGIN)
         assert response.status_code == 200
         assert response.headers["cache-control"] == "no-store"
-        cookie = response.headers["set-cookie"]
-        for attribute in ("HttpOnly", "Secure", "SameSite=lax", "Path=/api/v1"):
+        legacy, cookie = response.headers.get_list("set-cookie")
+        assert "Path=/api/v1" in legacy and "Max-Age=0" in legacy
+        assert "Path=/;" in cookie
+        for attribute in ("HttpOnly", "Secure", "SameSite=lax"):
             assert attribute in cookie
         assert client.delete("/api/v1/workspace").status_code == 403
         assert client.post("/api/v1/auth/logout").status_code == 403

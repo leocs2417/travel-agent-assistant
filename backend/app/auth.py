@@ -11,7 +11,8 @@ from app.users import User, normalize_username, verify_password
 
 router = APIRouter()
 COOKIE = "travel_session"
-COOKIE_PATH = "/api/v1"
+COOKIE_PATH = "/"
+LEGACY_COOKIE_PATH = "/api/v1"
 
 
 @dataclass
@@ -97,6 +98,14 @@ async def login(
             user, state.clock(), settings.session_ttl_seconds
         )
         state.limiter.succeeded(peer, reservation)
+        # Retire the narrower legacy cookie so it cannot shadow the new one.
+        response.delete_cookie(
+            COOKIE,
+            path=LEGACY_COOKIE_PATH,
+            secure=settings.secure_cookie,
+            httponly=True,
+            samesite="lax",
+        )
         response.set_cookie(
             COOKIE,
             session.id,
@@ -118,13 +127,14 @@ async def logout(request: Request) -> Response:
         if token and (session := state.sessions.by_id.get(token)):
             state.revoke(session)
     response = Response(status_code=204)
-    response.delete_cookie(
-        COOKIE,
-        path=COOKIE_PATH,
-        secure=state.settings.secure_cookie,
-        httponly=True,
-        samesite="lax",
-    )
+    for path in (COOKIE_PATH, LEGACY_COOKIE_PATH):
+        response.delete_cookie(
+            COOKIE,
+            path=path,
+            secure=state.settings.secure_cookie,
+            httponly=True,
+            samesite="lax",
+        )
     return response
 
 
