@@ -176,3 +176,8 @@ Description、Website `https://showcase.example.invalid`、11 个 topics 待取�
 | 9.12 首次部署 | NOT EXECUTED |
 | 9.13 正式验收 | NOT EXECUTED |
 | 9.14 About/Topics | NOT EXECUTED |
+
+
+## 托管平台静态站发布结果（2026-12-01）
+
+正式站 [showcase.example.invalid](https://showcase.example.invalid/) 已上线，采用独立 Nginx 配置及免费 HTTPS 证书。GitHub About 的 Description、Website 和 11 个 Topics 已通过 API 复核，Pages 仍关闭。详见 [实际发布记录](PHASE-5-RELEASE.md)。上述历史 Pages 流程取消；第三方授权及许可证未确认项仍保留原有结论。
