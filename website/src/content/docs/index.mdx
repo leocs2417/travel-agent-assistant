@@ -4,9 +4,6 @@ description: 智能旅行规划助手的产品与工程案例，记录从首次�
 template: splash
 hero:
   tagline: 智能旅行规划助手。为国内单城市旅行生成可校验的日程，再在对话中调整具体安排。
-  image:
-    file: ../../assets/showcase-flow.svg
-    alt: 旅行需求经规划生成行程，对话调整经校验后写回工作区的流程示意
   actions:
     - text: 阅读项目文档
       link: /overview/
@@ -17,9 +14,17 @@ hero:
       variant: secondary
 ---
 
+import { Image } from 'astro:assets';
+import workspace from '../../assets/product/workspace.webp';
+import flow from '../../assets/showcase-flow.svg';
+
 <div class="showcase-home">
   <section aria-labelledby="product">
     <h2 id="product">从旅行需求到每日行程</h2>
+    <figure class="showcase-figure">
+      <Image src={workspace} alt="行程工作台界面：行程概览与预算小计、每日时间轴、合成示意地图，以及底部旅行建议。" />
+      <figcaption>示例工作台。行程、景点与地图均为离线合成演示数据，非真实地图底图。</figcaption>
+    </figure>
     <div class="showcase-product">
       <div>
         <h3>规划和查看</h3>
@@ -35,6 +40,10 @@ hero:
 
   <section aria-labelledby="safeguards">
     <h2 id="safeguards">从候选到可信结果</h2>
+    <figure class="showcase-figure showcase-figure--flow">
+      <Image src={flow} alt="旅行需求经规划生成行程，对话调整经校验后写回工作区的流程示意" />
+      <figcaption>规划与修改两条流程：模型负责理解，程序负责校验和提交。</figcaption>
+    </figure>
     <div class="showcase-product">
       <div><h3>地图数据准入</h3><p>经 MCP 检索候选，再核对详情、城市与坐标。</p></div>
       <div><h3>校验与调用预算</h3><p>程序校验时间、范围和已知费用。模型及工具受限额和截止时间约束。</p></div>

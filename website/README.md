@@ -28,7 +28,10 @@ pnpm preview
 - 在文章 frontmatter 中提供标题与摘要，在 `astro.config.mjs` 中配置导航。左侧导航、右侧目录、搜索、主题切换与页间导航使用 Starlight。
 - 首页为 `src/content/docs/index.mdx`，主题样式在 `src/styles/showcase.css`。
 - 自制流程图位于 `public/diagrams/`，首页示意图位于 `src/assets/`。图表需对照当前代码并提供替代文本。
-- 将素材与实现、来源、授权和脱敏审核记录对应起来。产品截图、录屏和第三方地图素材须先审核。本阶段没有添加这些素材。
-- 内部研发和审核资料留在仓库的 docs 目录。站点仅构建 website 下的正式文档和素材。构建无需业务环境文件或秘密。
+- 将素材与实现、来源、授权和脱敏审核记录对应起来。当前产品截图均为离线合成演示界面，地图为示意底图；接入真实地图或第三方素材前须先审核授权。内部研发和审核资料留在仓库的 docs 目录。站点仅构建 website 下的正式文档和素材。构建无需业务环境文件或秘密。
 
-本阶段只提供本地构建与预览，公开发布、域名及许可另行确认。
+## 发布
+
+正式访问地址：<https://showcase.example.invalid>。`astro.config.mjs` 的 `site` 已设为该地址，站点挂在子域名根路径，不设 `base`。
+
+公开仓库前的安全、授权与发布审查记录见 `docs/showcase/PUBLIC-RELEASE-CHECKLIST.md`。部署使用 `.github/workflows/deploy-website.yml`，仅构建本目录并上传 `dist/` 到 GitHub Pages，不构建 `frontend/` 或 `backend/`，也不注入任何业务密钥。仓库可见性、自定义域名与 DNS 由仓库所有者确认后执行。
