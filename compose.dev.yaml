@@ -1,0 +1,48 @@
+services:
+  backend:
+    image: travel-agent-assistant-backend:dev
+    build:
+      target: development
+    environment:
+      TRAVEL_ENVIRONMENT: development
+      TRAVEL_COOKIE_SECURE: "false"
+      TRAVEL_REAL_LLM_ENABLED: "true"
+      TRAVEL_REAL_MCP_ENABLED: "true"
+    command:
+      - sh
+      - -ec
+      - >-
+        uv sync --locked --no-install-project &&
+        python -m scripts.check_dev_services &&
+        exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir /app/app --no-proxy-headers
+    volumes:
+      - ./backend:/app
+      - backend-venv:/opt/travel-venv
+
+  frontend:
+    image: travel-agent-assistant-frontend:dev
+    build:
+      target: development
+      args:
+        NEXT_PUBLIC_AMAP_JS_API_KEY: ""
+    environment:
+      AMAP_MAP_ENABLED: "1"
+      NEXT_PUBLIC_AMAP_JS_API_KEY: ${NEXT_PUBLIC_AMAP_JS_API_KEY:?Set NEXT_PUBLIC_AMAP_JS_API_KEY in .env.docker.local}
+      AMAP_JS_SECURITY_CODE: ${AMAP_JS_SECURITY_CODE:?Set AMAP_JS_SECURITY_CODE in .env}
+      TRAVEL_UI_PREVIEW: ${TRAVEL_UI_PREVIEW:-0}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => { if (!r.ok) process.exitCode = 1 }).catch(() => { process.exitCode = 1 })"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 6
+    volumes:
+      - ./frontend:/app/frontend
+      - ./backend/app/domain/data:/app/backend/app/domain/data:ro
+      - frontend-node-modules:/app/frontend/node_modules
+      - frontend-next:/app/frontend/.next
+
+volumes:
+  backend-venv:
+  frontend-node-modules:
+  frontend-next:

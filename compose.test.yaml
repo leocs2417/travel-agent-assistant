@@ -1,0 +1,34 @@
+name: travel-agent-assistant-test
+
+services:
+  test:
+    build:
+      context: ./backend
+      target: test
+      additional_contexts:
+        test_frontend: ./frontend
+    network_mode: none
+    environment:
+      TRAVEL_ENVIRONMENT: development
+      TRAVEL_COOKIE_SECURE: "false"
+      TRAVEL_REAL_LLM_ENABLED: "false"
+      TRAVEL_REAL_MCP_ENABLED: "false"
+      AMAP_MAP_ENABLED: "0"
+      TRAVEL_UI_PREVIEW: "0"
+      BACKEND_ORIGIN: http://127.0.0.1:8000
+    volumes:
+      - ./backend/app:/source/backend/app:ro
+      - ./backend/evaluation:/source/backend/evaluation:ro
+      - ./backend/scripts:/source/backend/scripts:ro
+      - ./backend/tests:/source/backend/tests:ro
+      - ./frontend/src:/source/frontend/src:ro
+      - ./frontend/public:/source/frontend/public:ro
+      - ./frontend/tests:/source/frontend/tests:ro
+      - ./frontend/e2e:/source/frontend/e2e:ro
+      - ./frontend/e2e-production:/source/frontend/e2e-production:ro
+      - ./frontend/next.config.mjs:/source/frontend/next.config.mjs:ro
+      - ./frontend/postcss.config.mjs:/source/frontend/postcss.config.mjs:ro
+      - ./frontend/tsconfig.json:/source/frontend/tsconfig.json:ro
+      - ./frontend/vitest.config.ts:/source/frontend/vitest.config.ts:ro
+      - ./frontend/playwright.config.ts:/source/frontend/playwright.config.ts:ro
+      - ./frontend/playwright.production.config.ts:/source/frontend/playwright.production.config.ts:ro
