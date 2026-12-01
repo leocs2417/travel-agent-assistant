@@ -181,7 +181,7 @@ export function PlanForm({
               <Field name="city" label="目的地" error={errors.city?.message}>
                 <Input
                   placeholder="输入境内单个城市"
-                  prefix={<MapPin size={17} aria-hidden />}
+                  prefix={<MapPin className="mx-3" size={17} aria-hidden />}
                   {...fieldAttrs("city")}
                   {...cityField}
                 />
