@@ -2,6 +2,8 @@
 
 基于 LLM 与高德地图的 AI 旅行规划助手：输入城市与日期，自动生成国内单城市 1～7 天行程，并通过 AI 对话完成问答与局部修改。个人作品集项目，V1.1 已开发冻结。
 
+工程案例与实现说明另见静态文档站：<https://showcase.example.invalid>。文档站只发布 `website/` 的静态构建产物，不运行本仓库的业务应用，也不调用真实 LLM、MCP 或地图服务。
+
 ## 项目定位
 
 面向出发前安排国内单城市短途旅行的个人用户。通过表单提交城市、出发日期、天数与偏好，系统调用真实地图数据生成包含每日景点、交通、住宿、天气与预算的行程，在工作台查看后用自然语言调整，例如「第二天下午多停留一小时」「把鼓楼换成南锣鼓巷」。设计目标：单机可运行、真实数据可验证、外部调用有预算、失败与取消可恢复，技术选型与边界见 [技术架构](docs/ARCHITECTURE.md)。
@@ -55,6 +57,16 @@ flowchart LR
 6. **离线优先测试链路**：默认注入合成 LLM 与地图传输，E2E 覆盖登录、规划、SSE、修改、撤销完整链路，测试不消耗真实额度。
 
 ## 快速开始
+
+### 运行模式
+
+| 模式 | 启动方式 | 外部服务 |
+| --- | --- | --- |
+| 默认 | `docker compose up` | 真实 LLM、MCP 与地图默认关闭，使用注入的合成传输 |
+| 开发 | `docker compose -f compose.yaml -f compose.dev.yaml up` | 真实 LLM、MCP 与高德地图开启，须自备密钥 |
+| 离线测试 | `docker compose -f compose.test.yaml up` | 无网络命名空间，合成上游，不产生真实调用 |
+
+开发模式会实际调用方舟 LLM、高德 MCP 与高德 JS API，费用由对应供应商账户按实际用量结算。未配置密钥时启动会直接失败，不会回退到合成数据。是否启用真实服务由使用者自行决定，本仓库不附带任何作者凭据。
 
 ### Docker 运行
 
@@ -140,6 +152,7 @@ compose.yaml                 # Docker Compose
 | [docs/UI-DESIGN.md](docs/UI-DESIGN.md) | UI 设计 Token 与页面设计说明 |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Docker 部署、服务器部署与回滚 |
 | [AGENTS.md](AGENTS.md) | 工程规范与冻结期工作约束 |
+| [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) | 第三方依赖、数据与素材的许可证及来源说明 |
 | [poc/results/report.md](poc/results/report.md) | Phase 0 高德能力实测报告 |
 
 ## 当前版本状态及已知限制
@@ -154,4 +167,10 @@ compose.yaml                 # Docker Compose
 
 ## 使用声明
 
-本项目仅供个人学习与技术研究使用，不涉及任何商业行为。
+本项目为个人学习、技术研究及项目成果展示而开发，不涉及任何商业运营行为。
+
+本项目源码公开仅用于技术展示与交流。除适用法律及 GitHub 平台服务条款允许的行为外，未经作者明确授权，不得擅自复制、修改、分发或将本项目用于商业用途。本项目未采用开源许可证，公开源码不构成对上述权利的授予。
+
+项目涉及的第三方依赖、模型服务、地图服务及相关数据，均应遵守其各自的许可证、服务协议及授权范围。第三方组件已有的许可证与版权声明予以保留，详见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+
+Copyright © 2026 Leo Chen. All rights reserved.
