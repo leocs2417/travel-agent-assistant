@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
+import { chooseDestination } from "./destination";
 
 test("login validation, keyboard focus and password toggle", async ({
   page,
@@ -37,13 +38,15 @@ test("plan preserves form while confirming replacement", async ({ page }) => {
   await expect(page.getByLabel("出行人数", { exact: true })).toHaveValue("1");
   await page.getByRole("button", { name: "生成行程" }).click();
   await expect(page.locator("main").getByRole("alert")).toBeFocused();
-  await page.getByLabel("目的地").fill("大连");
+  await chooseDestination(page, "大连");
   await page.getByText("历史文化", { exact: true }).click();
   await page.getByText("自然风光", { exact: true }).click();
   await page.getByRole("button", { name: "生成行程" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByLabel("目的地")).toHaveValue("大连");
+  await expect(page.getByRole("combobox", { name: "目的地" })).toContainText(
+    "大连",
+  );
   await page.getByRole("button", { name: "生成行程" }).click();
   await page.getByRole("button", { name: "确认生成并替换" }).click();
   await expect(page.getByText(/已确认替换/)).toBeVisible();

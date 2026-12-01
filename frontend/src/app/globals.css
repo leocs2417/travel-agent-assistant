@@ -473,6 +473,29 @@ legend {
 .preference-fields {
   grid-template-columns: 1fr 1fr;
 }
+.semi-select.destination-select {
+  min-height: 44px;
+}
+.destination-dropdown.semi-select-option-list-wrapper {
+  display: flex;
+  flex-direction: column;
+  width: min(320px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: min(420px, 70dvh);
+}
+.destination-dropdown .semi-select-option-list {
+  min-height: 0;
+}
+.destination-dropdown .semi-input {
+  font-size: 16px;
+}
+.destination-dropdown .semi-select-option,
+.destination-popular .semi-button {
+  min-height: 44px;
+}
+.destination-popular {
+  padding: 8px 12px;
+}
 .adorned-input > svg,
 .adorned-input > span {
   position: absolute;

@@ -4,3 +4,5 @@ coverage
 playwright-report
 test-results
 pnpm-lock.yaml
+# Generated from the shared administrative dataset.
+src/features/travel-form/destination-index.json

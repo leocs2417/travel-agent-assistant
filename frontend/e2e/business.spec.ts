@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { chooseDestination } from "./destination";
 
 const base = "/api/v1";
 async function login(page: Page) {
@@ -10,7 +11,7 @@ async function login(page: Page) {
 }
 
 async function prepare(page: Page, days: string, notes = "") {
-  await page.getByLabel("目的地").fill("大连");
+  await chooseDestination(page, "大连");
   await page.getByLabel("旅行天数", { exact: true }).fill(days);
   await page.getByLabel(/其他旅行需求/).fill(notes);
 }
@@ -30,6 +31,7 @@ async function submit(page: Page, replace = false) {
   }
   const accepted = await response;
   expect(accepted.status()).toBe(202);
+  expect(accepted.request().postDataJSON()).toMatchObject({ city: "大连" });
   expect(accepted.request().postDataJSON().confirm_replace).toBe(
     replace ? true : undefined,
   );

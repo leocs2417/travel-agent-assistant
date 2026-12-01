@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
+import { chooseDestination } from "./destination";
 
 const api = "/api/v1";
 const controller = "http://127.0.0.1:8000/test-only";
@@ -49,7 +50,7 @@ async function login(page: Page) {
 }
 
 async function plan(page: Page, replace = false) {
-  await page.getByLabel("目的地").fill("大连");
+  await chooseDestination(page, "大连");
   await page.getByLabel("旅行天数", { exact: true }).fill("2");
   await page.getByRole("button", { name: "生成行程" }).click();
   if (replace)

@@ -1,4 +1,11 @@
 import { expect, test } from "vitest";
+import destinationData from "../../backend/app/domain/data/cities.json";
+import {
+  cityChoices,
+  destinationsByProvince,
+  matchesDestination,
+  popularDestinations,
+} from "../src/features/travel-form/cities";
 import {
   buildPlanIntent,
   planDefaults,
@@ -55,4 +62,18 @@ test("accepts mainland city aliases and reports ambiguity and invalid input", ()
       "有效的中国大陆城市",
     );
   expect(parse("大理").error?.issues[0]?.message).toContain("歧义");
+});
+
+test("destination groups cover every canonical destination without changing the API value", () => {
+  const cities = [...destinationsByProvince.values()].flat();
+  expect(cities.sort()).toEqual(Object.keys(destinationData.targets).sort());
+  expect(new Set(cities).size).toBe(cities.length);
+  for (const city of cities) expect(cityChoices(city)).toEqual([city]);
+  for (const city of popularDestinations) expect(cities).toContain(city);
+  expect(matchesDestination("大理", "大理市")).toBe(true);
+  expect(matchesDestination("dali", "大理白族自治州")).toBe(true);
+  expect(matchesDestination("CQ", "重庆")).toBe(true);
+  expect(matchesDestination("xia men", "厦门")).toBe(true);
+  expect(matchesDestination("luan", "六安")).toBe(true);
+  expect(matchesDestination("东京", "大连")).toBe(false);
 });

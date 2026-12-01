@@ -4,13 +4,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button, Input, TextArea } from "@douyinfe/semi-ui-19";
 import { IconMinus, IconPlus } from "@douyinfe/semi-icons";
-import {
-  CalendarDays,
-  Car,
-  Footprints,
-  MapPin,
-  TrainFront,
-} from "lucide-react";
+import { CalendarDays, Car, Footprints, TrainFront } from "lucide-react";
 import { useController, useForm, useWatch } from "react-hook-form";
 import { AppHeader } from "@/components/app-header";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -28,6 +22,7 @@ import {
   planSchema,
   type PlanFields,
 } from "./schema";
+import { DestinationSelect } from "./destination-select";
 
 function Field({
   name,
@@ -44,7 +39,9 @@ function Field({
 }) {
   return (
     <div className="field">
-      <label htmlFor={name}>{label}</label>
+      <label id={name + "-label"} htmlFor={name}>
+        {label}
+      </label>
       {children}
       {hint && (
         <p id={name + "-hint"} className="hint">
@@ -183,11 +180,17 @@ export function PlanForm({
             <h2 id="trip-basics">基本信息</h2>
             <div className="trip-fields trip-location">
               <Field name="city" label="目的地" error={errors.city?.message}>
-                <Input
-                  placeholder="输入境内单个城市"
-                  prefix={<MapPin className="mx-3" size={17} aria-hidden />}
-                  {...fieldAttrs("city")}
-                  {...cityField}
+                <DestinationSelect
+                  value={cityField.value}
+                  error={errors.city?.message}
+                  onBlur={cityField.onBlur}
+                  onChange={(city) =>
+                    setValue("city", city, {
+                      shouldDirty: true,
+                      shouldTouch: true,
+                      shouldValidate: true,
+                    })
+                  }
                 />
               </Field>
               <Field

@@ -61,7 +61,9 @@ test("cold protected pages initialize once; login and warm navigation avoid full
       await page.reload();
       await expect(startup).toBeVisible();
       await expect(page.getByRole("navigation")).toHaveCount(0);
-      await expect(page.getByLabel("目的地")).toHaveCount(0);
+      await expect(page.getByRole("combobox", { name: "目的地" })).toHaveCount(
+        0,
+      );
       await expect(page.getByRole("heading", { name: "暂无行程" })).toHaveCount(
         0,
       );
