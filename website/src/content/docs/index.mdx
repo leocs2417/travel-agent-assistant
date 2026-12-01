@@ -1,0 +1,59 @@
+---
+title: Travel Agent Assistant
+description: 智能旅行规划助手的产品与工程案例，记录从首次规划到可控行程修改的实现。
+template: splash
+hero:
+  tagline: 智能旅行规划助手。为国内单城市旅行生成可校验的日程，再在对话中调整具体安排。
+  image:
+    file: ../../assets/showcase-flow.svg
+    alt: 旅行需求经规划生成行程，对话调整经校验后写回工作区的流程示意
+  actions:
+    - text: 阅读项目文档
+      link: /overview/
+      icon: right-arrow
+    - text: GitHub 源码
+      link: https://github.com/leocs2417/travel-agent-assistant
+      icon: external
+      variant: secondary
+---
+
+<div class="showcase-home">
+  <section aria-labelledby="product">
+    <h2 id="product">从旅行需求到每日行程</h2>
+    <div class="showcase-product">
+      <div>
+        <h3>规划和查看</h3>
+        <p>填写日期、预算和偏好。生成后按天查看时间轴、地图、费用小计及旅行建议。</p>
+      </div>
+      <div>
+        <h3>调整和撤销</h3>
+        <p>通过对话修改一个目标活动。查看更新结果，或撤销最近一次成功修改。</p>
+      </div>
+    </div>
+    <a class="showcase-link" href="/demo/">查看完整操作流程 <span aria-hidden="true">→</span></a>
+  </section>
+
+  <section aria-labelledby="safeguards">
+    <h2 id="safeguards">从候选到可信结果</h2>
+    <div class="showcase-product">
+      <div><h3>地图数据准入</h3><p>经 MCP 检索候选，再核对详情、城市与坐标。</p></div>
+      <div><h3>校验与调用预算</h3><p>程序校验时间、范围和已知费用。模型及工具受限额和截止时间约束。</p></div>
+      <div><h3>任务与状态恢复</h3><p>SSE 提供阶段反馈，刷新后从正式快照恢复工作区和活动任务。</p></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="engineering">
+    <h2 id="engineering">深入阅读</h2>
+    <div class="showcase-reading">
+      <a href="/agent-workflows/"><strong>Agent 工作流</strong><span>两张 LangGraph 如何分配模型、地图工具与程序校验的职责</span></a>
+      <a href="/revision/"><strong>Revision 架构演进</strong><span>从整日草案到类型化单项操作，限制修改范围并支持撤销</span></a>
+      <a href="/agent-evaluation/"><strong>Agent 评估与调优</strong><span>三个失败案例、修复依据，以及真实与离线证据的界线</span></a>
+    </div>
+  </section>
+
+  <div class="showcase-meta">
+    <p><strong>技术栈</strong> Next.js · Semi Design · FastAPI · LangGraph · MCP</p>
+    <a href="/outcomes/">查看成果与验证边界 <span aria-hidden="true">→</span></a>
+    <small>业务应用未公开部署。GitHub 仓库当前仅授权成员可访问。</small>
+  </div>
+</div>

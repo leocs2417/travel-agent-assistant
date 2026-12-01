@@ -1,0 +1,112 @@
+:root {
+  --sl-color-accent-low: #1b3629;
+  --sl-color-accent: #a3d6af;
+  --sl-color-accent-high: #d0f0d7;
+  --sl-color-white: #f3f5ef;
+  --sl-color-black: #17231d;
+  --sl-color-bg-nav: #1b2a22;
+  --sl-color-bg-sidebar: #19271f;
+  --sl-content-width: 48rem;
+  --sl-font: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #e3efe4;
+  --sl-color-accent: #315c48;
+  --sl-color-accent-high: #214634;
+  --sl-color-white: #182c23;
+  --sl-color-black: #fbfcf7;
+  --sl-color-bg-nav: #f3f6ee;
+  --sl-color-bg-sidebar: #f6f8f1;
+}
+
+.hero {
+  padding-block: clamp(2.75rem, 7vw, 6rem) clamp(2.25rem, 5vw, 4rem);
+}
+.hero h1 {
+  max-width: 12ch;
+  letter-spacing: -0.045em;
+  line-height: 1.04;
+}
+.hero .tagline {
+  max-width: 30rem;
+  line-height: 1.75;
+}
+.hero img {
+  width: 100%;
+  max-width: 32rem;
+  height: auto;
+}
+.showcase-home {
+  padding-bottom: 3rem;
+}
+.showcase-home section {
+  border-top: 1px solid var(--sl-color-hairline);
+  padding-block: 1.6rem 2rem;
+}
+.showcase-home h2 {
+  letter-spacing: -0.025em;
+}
+.showcase-product,
+.showcase-reading {
+  display: grid;
+  gap: 1rem 1.6rem;
+}
+.showcase-product {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+.showcase-reading {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+.showcase-reading a {
+  display: grid;
+  align-content: start;
+  gap: 0.45rem;
+  padding: 0.9rem 0.95rem;
+  border-left: 2px solid var(--sl-color-accent);
+  background: var(--sl-color-accent-low);
+  text-decoration: none;
+}
+.showcase-reading a span {
+  color: var(--sl-color-white);
+  font-size: 0.9rem;
+}
+.showcase-reading a:hover strong {
+  text-decoration: underline;
+}
+.showcase-link {
+  display: inline-block;
+  font-weight: 650;
+}
+.showcase-meta {
+  border-top: 1px solid var(--sl-color-hairline);
+  padding-top: 1rem;
+}
+.showcase-meta small {
+  display: block;
+}
+.sl-markdown-content img[src^='/diagrams/'] {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-inline: auto;
+}
+.sl-markdown-content table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+@media (max-width: 48rem) {
+  .sl-markdown-content p:has(> img[src^='/diagrams/']) {
+    overflow-x: auto;
+  }
+  .sl-markdown-content img[src^='/diagrams/'] {
+    min-width: 29rem;
+    max-width: none;
+  }
+  .sl-markdown-content img[src='/diagrams/system.svg'],
+  .sl-markdown-content img[src='/diagrams/revision-evolution.svg'] {
+    min-width: 39rem;
+  }
+}
