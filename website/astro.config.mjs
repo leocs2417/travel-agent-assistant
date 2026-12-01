@@ -3,7 +3,7 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
 export default defineConfig({
-  site: 'https://showcase.example.invalid',
+  site: process.env.SHOWCASE_SITE_URL,
   output: 'static',
   server: { host: '127.0.0.1', port: 4321 },
   integrations: [

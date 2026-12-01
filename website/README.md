@@ -30,8 +30,6 @@ pnpm preview
 - 自制流程图位于 `public/diagrams/`，首页示意图位于 `src/assets/`。图表需对照当前代码并提供替代文本。
 - 将素材与实现、来源、授权和脱敏审核记录对应起来。当前产品截图均为离线合成演示界面，地图为示意底图；接入真实地图或第三方素材前须先审核授权。内部研发和审核资料留在仓库的 docs 目录。站点仅构建 website 下的正式文档和素材。构建无需业务环境文件或秘密。
 
-## 发布
+## 构建产物
 
-正式访问地址：<https://showcase.example.invalid>。`astro.config.mjs` 的 `site` 已设为该地址，站点挂在子域名根路径，不设 `base`。
-
-部署在本地完成构建，仅将 `dist/` 上传到托管平台的独立 Nginx 静态站点。站点不启动业务前端、后端或任何常驻 Node.js 进程。GitHub 用于托管源码，历史方案 GitHub Pages 已取消。实际发布状态、HTTPS、更新与回滚见 [发布记录](../docs/showcase/PHASE-5-RELEASE.md)，安全与授权审查见 [公开审查清单](../docs/showcase/PUBLIC-RELEASE-CHECKLIST.md)。
+`pnpm build` 将静态站点输出到 `dist/`。发布构建可通过 `SHOWCASE_SITE_URL` 提供站点的 canonical URL。

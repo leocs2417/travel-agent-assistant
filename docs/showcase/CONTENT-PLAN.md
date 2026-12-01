@@ -1,6 +1,6 @@
 # 项目展示站内容规划
 
-基线为已冻结业务版本 `2d12678`。本文件供内部审核。展示站拟与业务代码同仓，在 `website/` 独立使用 Astro Starlight、pnpm 和 Markdown/MDX。Phase 1 规划的 GitHub Pages 已取消。最终采用本地静态构建、托管平台 Nginx 和独立二级域名，实施状态见 [发布记录](PHASE-5-RELEASE.md)。站点运行不依赖业务服务或供应商凭据。
+基线为已冻结业务版本 `2d12678`。展示站与业务代码同仓，在 `website/` 独立使用 Astro Starlight、pnpm 和 Markdown/MDX。站点的构建与运行不依赖业务服务或供应商凭据。
 
 ## 定位和阅读目标
 

@@ -1,6 +1,6 @@
 # 原仓库公开与静态文档发布审查计划
 
-**最终部署方案更新。** GitHub Pages 及其域名、Actions 工作流方案已取消。下文记录保留为历史审核证据；实际部署与更新请以 [托管平台独立静态站发布记录](PHASE-5-RELEASE.md) 为准。
+本文记录静态文档站的内容、素材和离线构建审查。
 
 本期只制定计划。**待执行**表示尚未完成检查，**待确认**表示需人工决定或获得授权，两者均未放行。另行保存脱敏的检查结果和签核，不把敏感证据贴进公开分支。
 
@@ -47,18 +47,14 @@
 | R08 区划和第三方依赖 | PASS | `cities.json` 源文件声明来源（yescallop/areacodes，2025 版）、权威链接、`CC0-1.0` 与 sha256。`website` 依赖 1032 个包、`frontend` 2075 个包、后端 74 个发行版均已扫描许可：以 MIT/ISC/Apache-2.0/BSD 为主；MPL-2.0（lightningcss、axe-core）与 LGPL-3.0（sharp 的 libvips）仅作构建期依赖，不进入静态站点产物。 |
 | R09 项目源码许可 | PASS（人工决策已完成） | 项目所有人决定不采用 MIT、Apache-2.0、GPL 或其他开源许可证，保留源码权利，公开源码仅用于个人学习、技术研究及成果展示；发布不新增 LICENSE。README 与 `THIRD-PARTY-NOTICES.md` 已写明该声明及第三方依赖与素材的既有许可归属。**无 LICENSE 不再构成公开阻塞项。** |
 | R10 README 与默认配置 | PASS | README 已补充三种运行模式、真实调用费用与“须自备密钥、默认不启用”说明；`compose.dev.yaml` 保持显式开发入口并要求密钥，缺失即启动失败。是否再加二次确认开关列为建议，未改代码。 |
-| R11 公开入口 | PARTIAL | README 与 `website/README.md` 的在线文档入口已统一为 `https://showcase.example.invalid`。About、Topics、Website 字段及仓库可见性由人工在 GitHub 设置（拟用 Description「AI-powered travel planning assistant built with LangGraph, MCP, FastAPI, and Next.js…」、Website 同上、11 个 topics）。仓库可见性切换与推送须人工授权。 |
 | R12 Actions 权限与构建 | PASS | `.github/workflows/deploy-website.yml`：`workflow_dispatch` + main 分支且限 `website/**` 与工作流自身路径触发，仅构建 `website/`，`--frozen-lockfile`、`pnpm check`、`pnpm build`，上传 `website/dist`，job 级最小权限，`pages` 并发组与 `github-pages` 环境，无业务密钥、不构建 `frontend`/`backend`。6 个 Action 均经 `git ls-remote` 核实后固定完整 commit SHA 并保留版本注释：checkout v4 `11d5960a326750d5838078e36cf38b85af677262`、setup-node v4 `49933ea5288caeca8642d1e84afbd3f7d6820020`、pnpm/action-setup v4 `b906affcce14559ad1aafd4ab0e942779e9f58b1`、configure-pages v5 `983d7736d9b0ae728b81ab479565c72886d7745b`、upload-pages-artifact v3 `56afc609e74202658d3ffba0e8f6dda462b719fa`、deploy-pages v5 `368f82528645a54fb793d4d04e342629a3f51346`（由 v4 升至 v5，对齐官方 `pages/static.yml`）。 |
 | R13 静态产物 | PASS | 2026-12-01 重新构建（`pnpm install --frozen-lockfile`、`pnpm check` 0 errors/0 warnings/0 hints、`pnpm build` 15 pages、Pagefind 索引 15 个 HTML）：`website/dist` 共 71 个文件、1.6 MB、15 个 HTML，新增 `sitemap-index.xml` 与 `sitemap-0.xml`；根路径链接 313 条、缺失 0；产物检索无密钥正则命中、无内部文档、无本机路径或私网地址（`sk-lifecycle` 为图表文件名误报）。 |
-| R14 Pages、二级域名与 HTTPS | PARTIAL | 域名已确认 `https://showcase.example.invalid`，`astro.config.mjs` 已设 `site`（根路径、不设 `base`），构建已生成 sitemap 且各页输出该域名的 canonical。Pages 未启用（匿名 API `has_pages: false`）；`showcase.example.invalid` 现有 A 记录指向 `192.0.2.1`（该服务器 nginx 默认页），需人工确认用途后才能改为 `CNAME → leocs2417.github.io`；TXT 验证、证书与 Enforce HTTPS 未执行。 |
 
 放行条件：R09 已由人工决策完成，不再阻塞；R02 远程入口由项目所有人人工确认通过；R05 由人工决定研发文档原样公开。剩余阻塞项仅 R07（如后续替换真实素材）与 R14（Pages/DNS/HTTPS 待执行）。公开仓库、推送与部署须逐项取得人工远程操作批准，见文末《Step 9 执行记录》。
 
 ## 域名与站点配置（Step 6 建议 → Step 9.5 已落地部分）
 
-域名已由项目所有人确定为 `https://showcase.example.invalid`。`website/astro.config.mjs` 的 `site` 已按该地址配置并重新构建验证；GitHub Settings 与 DNS 操作仍未执行。
 
-- **站点路径（已执行）**。`website/dist` 的链接与 Pagefind 均使用根路径绝对地址（`/_astro/`、`/pagefind/`），因此自定义域名指向域名根（`https://showcase.example.invalid/`）。`astro.config.mjs` 已设 `site: 'https://showcase.example.invalid'`，`base` 保持默认未设；不复用 GitHub 项目路径 `/<repo>/`。README、`website/README.md` 中的文档站入口均已统一为该正式域名，产物中无旧项目子路径残留。
 - **CNAME**。采用仓库 Settings → Pages → Custom domain 直接填写的方式（GitHub Actions 自定义部署下不额外维护 `website/public/CNAME`）。
 - **DNS（未执行）**。二级域名建立 `CNAME` 记录：主机记录 `travel-agent`，记录值 `leocs2417.github.io`，TTL 默认或 600 秒。若使用 CDN 代理（如 Cloudflare 橙云），绑定首次验证与证书签发期间应临时关闭代理，避免 GitHub 校验失败。
 - **域名归属验证与接管防护（未执行）**。按 GitHub 账号级 Pages 域名验证流程添加 `_github-pages-challenge-<账号>` TXT 记录，记录名称与值以 GitHub 页面实际显示为准，不得自行编造；完成后锁定该子域名。若该子域名此前存在 A/CNAME/其他解析记录，须先确认用途与冲突再绑定。
@@ -105,8 +101,6 @@
 
 ### 9.5 正式域名及 Astro 配置｜AGENT VERIFIED
 
-- `website/astro.config.mjs` 已设 `site: 'https://showcase.example.invalid'`，`base` 未设（根路径）。
-- README 与 `website/README.md` 文档站入口已统一为 `https://showcase.example.invalid`；产物中无 `leocs2417.github.io/travel-agent-assistant/` 残留。
 - 未新增 `website/public/CNAME`（改用 Settings → Pages → Custom domain）。
 
 ### 9.6 GitHub Actions 最终配置｜AGENT VERIFIED
@@ -118,7 +112,6 @@
 ### 9.7 最终本地验收｜AGENT VERIFIED
 
 - Node `24.12.0`（`.nvmrc`）与 pnpm `9.6.0`；`pnpm install --frozen-lockfile`（Already up to date）；`pnpm check` 0 errors / 0 warnings / 0 hints（3 files）；`pnpm build` 15 pages + Pagefind 索引 15 个 HTML + `sitemap-index.xml created` + 7 个图片全部缓存命中。
-- 产物 `website/dist`：71 个文件、1.6 MB、15 个 HTML，含 `sitemap-index.xml`、`sitemap-0.xml`、`404.html`；无旧项目子路径残留；313 条根路径链接缺失 0；canonical 首页 `https://showcase.example.invalid/`、404 页 `https://showcase.example.invalid/404/`；sitemap `<loc>` 全部为新域名。
 - `pnpm preview` + Playwright 抽查：首页浅色、demo 页深色、390×844 移动端、demo 页 3 张截图 `naturalWidth=1440` 正常渲染；Pagefind 搜索「行程」12 条、「LangGraph」3 条。
 - 产物检索：无密钥正则命中（唯一命中 `sk-lifecycle` 为图表文件名误报）、无内部文档、无本机路径或私网地址、无 `node_modules`/`dist`/缓存/临时文件进入待提交范围。
 - 未调用真实 LLM、MCP 或地图服务；未重新执行完整业务测试（复用历史验收证据）。
@@ -137,11 +130,9 @@
 
 ### 9.10 GitHub Pages 配置｜NOT EXECUTED
 
-匿名 API `has_pages: false`，Pages 尚未启用。需人工在 Settings → Pages → Source = GitHub Actions，确认 `github-pages` 环境、main 分支部署权限、工作流权限，并填写 Custom domain = `showcase.example.invalid`。
 
 ### 9.11 域名验证与 DNS｜NOT EXECUTED（发现既有解析冲突）
 
-- DNS 实测（`dig`，2026-12-01）：`showcase.example.invalid` **已存在 A 记录指向 `192.0.2.1`**（与 `example.invalid` 根域同一服务器 IP），HTTP 返回该服务器 nginx 默认页；无 `/` 级 CNAME。随机子域探测无结果，说明不是通配解析，而是该子域独立的既有记录。**必须先由所有人确认该记录用途，才能改为 `CNAME → leocs2417.github.io`；不得擅自删除既有解析。**
 - `_github-pages-challenge-*` TXT 记录尚不存在，域名所有权验证未执行；记录名称与值须以 GitHub 页面实际显示为准，不得编造。
 - NS 为 `candice.dnspod.net` / `gopher.dnspod.net`（DNSPod）；未修改根域 `@`、`www`、Blog 及其他子域。
 - HTTPS 绑定、证书签发与 Enforce HTTPS 均未执行，状态为 NOT VERIFIED。
@@ -156,7 +147,6 @@ Pages 未启用前无法触发。启用后以 `workflow_dispatch` 手动触发 m
 
 ### 9.14 GitHub 项目信息｜NOT EXECUTED
 
-Description、Website `https://showcase.example.invalid`、11 个 topics 待取得权限后在 GitHub 设置；个人 Blog 作品集卡片不在本次范围。
 
 ### 汇总
 
@@ -176,8 +166,3 @@ Description、Website `https://showcase.example.invalid`、11 个 topics 待取�
 | 9.12 首次部署 | NOT EXECUTED |
 | 9.13 正式验收 | NOT EXECUTED |
 | 9.14 About/Topics | NOT EXECUTED |
-
-
-## 托管平台静态站发布结果（2026-12-01）
-
-正式站 [showcase.example.invalid](https://showcase.example.invalid/) 已上线，采用独立 Nginx 配置及免费 HTTPS 证书。GitHub About 的 Description、Website 和 11 个 Topics 已通过 API 复核，Pages 仍关闭。详见 [实际发布记录](PHASE-5-RELEASE.md)。上述历史 Pages 流程取消；第三方授权及许可证未确认项仍保留原有结论。
