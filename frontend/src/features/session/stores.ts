@@ -12,14 +12,26 @@ export interface WorkspaceResponse {
 }
 export const useAuthStore = create<{
   account: Account | null;
+  status: "idle" | "checking" | "authenticated" | "anonymous" | "error";
   expired: boolean;
-}>(() => ({ account: null, expired: false }));
+  version: number;
+  initialized: boolean;
+  error: string;
+}>(() => ({
+  account: null,
+  status: "idle",
+  expired: false,
+  version: 0,
+  initialized: false,
+  error: "",
+}));
 
 export const useWorkspaceStore = create<{
   snapshot: WorkspaceSnapshot | null;
-  loading: boolean;
+  status: "idle" | "loading" | "ready" | "error";
+  error: string;
   mapAllowed: boolean;
-}>(() => ({ snapshot: null, loading: true, mapAllowed: false }));
+}>(() => ({ snapshot: null, status: "idle", error: "", mapAllowed: false }));
 
 export interface PendingChat {
   taskId: string;
@@ -34,16 +46,6 @@ export const useTaskStore = create<{
   pendingChat: PendingChat | null;
   connection: "idle" | "connecting" | "open" | "reconnecting";
 }>(() => ({ task: null, pendingChat: null, connection: "idle" }));
-
-export function clearSession(expired: boolean) {
-  useAuthStore.setState({ account: null, expired });
-  useWorkspaceStore.setState({
-    snapshot: null,
-    loading: false,
-    mapAllowed: false,
-  });
-  useTaskStore.setState({ task: null, pendingChat: null, connection: "idle" });
-}
 
 export function terminal(task: TaskSnapshot) {
   return task.status !== "PENDING" && task.status !== "RUNNING";

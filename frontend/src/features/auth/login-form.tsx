@@ -19,9 +19,15 @@ export type Credentials = z.infer<typeof loginSchema>;
 export function LoginForm({
   onLogin,
   sessionExpired,
+  sessionPending,
+  sessionError,
+  onRetrySession,
   preview = false,
 }: {
   sessionExpired?: boolean;
+  sessionPending?: boolean;
+  sessionError?: string;
+  onRetrySession?: () => void;
   onLogin?: (credentials: Credentials) => Promise<void>;
   preview?: boolean;
 }) {
@@ -43,7 +49,7 @@ export function LoginForm({
   const { field: passwordField } = useController({ control, name: "password" });
 
   async function submit(credentials: Credentials) {
-    if (!onLogin) return;
+    if (!onLogin || sessionPending) return;
     setFailure("");
     try {
       await onLogin(credentials);
@@ -135,12 +141,22 @@ export function LoginForm({
                 {failure}
               </p>
             )}
+            {sessionError && (
+              <div className="notice danger" role="alert">
+                <p>{sessionError}</p>
+                {onRetrySession && (
+                  <Button theme="borderless" onClick={onRetrySession}>
+                    重试
+                  </Button>
+                )}
+              </div>
+            )}
             {!onLogin && <p className="notice">登录服务尚未接入。</p>}
             <Button
               htmlType="submit"
               theme="solid"
               className="login-submit"
-              disabled={!onLogin}
+              disabled={!onLogin || sessionPending}
               loading={isSubmitting}
             >
               {isSubmitting ? "正在登录" : "登录"}

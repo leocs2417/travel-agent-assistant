@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AppLoading } from "@/components/app-loading";
 import { LoginForm, type Credentials } from "@/features/auth/login-form";
-import { Button as SemiButton } from "@douyinfe/semi-ui-19";
 import { PlanForm } from "@/features/travel-form/plan-form";
 import { Workspace } from "@/features/workspace/workspace";
 import { AmapView } from "@/features/workspace/amap-view";
@@ -14,153 +14,79 @@ import type {
   WorkspaceSnapshot,
 } from "@/lib/contracts";
 import {
+  checkSession,
   clearSession,
+  confirmAccount,
+  handleUnauthorized,
+  invalidateWorkspaceRead,
+  message,
+  readWorkspace,
+  retryWorkspace,
+  sessionSignal,
+} from "./session-state";
+import {
   terminal,
   useAuthStore,
   useTaskStore,
   useWorkspaceStore,
   type Account,
-  type WorkspaceResponse,
 } from "./stores";
-import { useTaskStream } from "./use-task-stream";
 
 class ChatHandled extends Error {}
 
-export function SessionPage({
-  page,
-  mapEnabled = false,
-}: {
+type SessionPageProps = {
   page: "login" | "plan" | "workspace";
   mapEnabled?: boolean;
-}) {
+};
+
+export function SessionPage(props: SessionPageProps) {
+  const version = useAuthStore((state) => state.version);
+  return <SessionView key={version} {...props} />;
+}
+
+function SessionView({ page, mapEnabled = false }: SessionPageProps) {
   const router = useRouter();
-  const account = useAuthStore((store) => store.account);
-  const expired = useAuthStore((store) => store.expired);
-  const { snapshot, loading, mapAllowed } = useWorkspaceStore();
+  const {
+    account,
+    status: authStatus,
+    initialized,
+    expired,
+    error: authError,
+  } = useAuthStore();
+  const {
+    snapshot,
+    status: workspaceStatus,
+    error: workspaceError,
+    mapAllowed,
+  } = useWorkspaceStore();
   const { task, connection, pendingChat } = useTaskStore();
   const [operation, setOperation] = useState<"chat" | "undo" | null>(null);
   const [chatError, setChatError] = useState("");
   const [uncertain, setUncertain] = useState(false);
-  const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const lifetime = useRef<AbortController | null>(null);
   const lock = useRef(false);
-  const workspaceReads = useRef(0);
-  const message = (cause: unknown) =>
-    cause instanceof ApiError ? cause.message : "请求未能完成，请重试。";
-
-  const onError = useCallback(
-    (cause: unknown) => {
-      if (cause instanceof ApiError && cause.status === 401) {
-        lifetime.current?.abort();
-        clearSession(true);
-        router.replace("/login");
-      } else if (!(
-        cause instanceof DOMException && cause.name === "AbortError"
-      )) {
-        setError(message(cause));
-      }
-    },
-    [router],
-  );
-
-  const refresh = useCallback(async () => {
-    const signal = lifetime.current?.signal;
-    const read = ++workspaceReads.current;
-    const data = await api<WorkspaceResponse>("/workspace", { signal });
-    if (signal?.aborted || read !== workspaceReads.current) return;
-    useWorkspaceStore.setState({
-      snapshot: data.workspace,
-      loading: false,
-      mapAllowed: data.map_sdk_allowed !== false,
-    });
-    const { task: previous, pendingChat: pending } = useTaskStore.getState();
-    if (
-      pending &&
-      (pending.workspaceId !== data.workspace?.id ||
-        pending.revision !== data.workspace.revision ||
-        (previous?.task_id === pending.taskId &&
-          previous.status === "SUCCEEDED") ||
-        (data.active_task && data.active_task.task_id !== pending.taskId))
-    )
-      useTaskStore.setState({ pendingChat: null });
-    const active = data.active_task;
-    if (
-      active &&
-      (!previous ||
-        previous.task_id !== active.task_id ||
-        previous.sequence < active.sequence)
-    ) {
-      useTaskStore.setState({ task: active });
-    }
-    return data;
-  }, []);
-
-  const initialize = useCallback(
-    async (signal: AbortSignal) => {
-      setReady(false);
-      setError("");
-      useWorkspaceStore.setState({ loading: true });
-      try {
-        const user = await api<Account>("/auth/me", { signal });
-        if (signal.aborted) return;
-        useAuthStore.setState({ account: user, expired: false });
-        const data = await refresh();
-        if (!signal.aborted && page === "login")
-          router.replace(
-            data?.workspace || data?.active_task ? "/workspace" : "/plan",
-          );
-      } catch (cause) {
-        if (signal.aborted) return;
-        if (cause instanceof ApiError && cause.status === 401) {
-          const wasAuthenticated = !!useAuthStore.getState().account;
-          clearSession(wasAuthenticated || useAuthStore.getState().expired);
-          if (page !== "login") router.replace("/login");
-        } else onError(cause);
-      } finally {
-        if (!signal.aborted) {
-          useWorkspaceStore.setState({ loading: false });
-          setReady(true);
-        }
-      }
-    },
-    [onError, page, refresh, router],
-  );
 
   useEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;
-    void initialize(controller.signal);
     return () => controller.abort();
-  }, [initialize]);
+  }, []);
 
-  const refreshWorkspace = useCallback(async () => {
-    await refresh();
-  }, [refresh]);
-  useTaskStream(
-    page !== "login" && account && task && !terminal(task)
-      ? task.task_id
-      : null,
-    refreshWorkspace,
-    onError,
-  );
+  function onError(cause: unknown) {
+    if (!handleUnauthorized(cause)) setError(message(cause));
+  }
 
-  useEffect(() => {
-    if (!account) return;
-    const check = () => {
-      if (document.visibilityState === "visible")
-        void api<Account>("/auth/me", {
-          signal: lifetime.current?.signal,
-        }).catch(onError);
-    };
-    document.addEventListener("visibilitychange", check);
-    return () => document.removeEventListener("visibilitychange", check);
-  }, [account, onError]);
-
-  async function action(run: (signal: AbortSignal) => Promise<void>) {
-    const signal = lifetime.current?.signal;
-    if (lock.current || !signal || signal.aborted) return false;
+  async function action(
+    run: (signal: AbortSignal) => Promise<void>,
+    survivesNavigation = false,
+  ) {
+    const pageSignal = lifetime.current?.signal;
+    if (lock.current || !pageSignal || pageSignal.aborted) return false;
+    const signal = survivesNavigation
+      ? sessionSignal()
+      : AbortSignal.any([pageSignal, sessionSignal()]);
     lock.current = true;
     setBusy(true);
     setError("");
@@ -172,27 +98,27 @@ export function SessionPage({
       return false;
     } finally {
       lock.current = false;
-      if (!signal.aborted) setBusy(false);
+      if (!pageSignal.aborted) setBusy(false);
     }
   }
 
   async function login(credentials: Credentials) {
-    const signal = lifetime.current?.signal;
-    const user = await api<Account>("/auth/login", {
-      method: "POST",
-      body: credentials,
-      signal,
-    });
-    if (signal?.aborted) return;
-    useAuthStore.setState({ account: user, expired: false });
+    if (lock.current || useAuthStore.getState().status !== "anonymous") return;
+    const pageSignal = lifetime.current?.signal;
+    if (!pageSignal || pageSignal.aborted) return;
+    const signal = sessionSignal();
+    lock.current = true;
     try {
-      const data = await refresh();
-      if (!signal?.aborted)
-        router.replace(
-          data?.workspace || data?.active_task ? "/workspace" : "/plan",
-        );
+      const user = await api<Account>("/auth/login", {
+        method: "POST",
+        body: credentials,
+        signal,
+      });
+      if (!signal.aborted) confirmAccount(user);
     } catch (cause) {
-      if (!signal?.aborted) onError(cause);
+      if (!signal.aborted) throw cause;
+    } finally {
+      lock.current = false;
     }
   }
 
@@ -237,7 +163,12 @@ export function SessionPage({
   }
 
   function submit(intent: PlanIntent) {
-    if (conflictActive()) return;
+    if (
+      !useAuthStore.getState().account ||
+      useWorkspaceStore.getState().status !== "ready" ||
+      conflictActive()
+    )
+      return;
     return action(async (signal) => {
       const accepted = await api<{ task_id: string; status: "PENDING" }>(
         "/agent/plan",
@@ -251,7 +182,7 @@ export function SessionPage({
 
   async function reconcile() {
     await action(async () => {
-      await refresh();
+      await readWorkspace(true);
       setUncertain(false);
       setChatError("");
     });
@@ -278,7 +209,7 @@ export function SessionPage({
         const conflict = cause instanceof ApiError && cause.status === 409;
         if (ambiguous || conflict) {
           try {
-            await refresh();
+            await readWorkspace(true);
             setChatError(
               ambiguous
                 ? "请求结果未确认。已刷新正式状态，请核对对话和任务后再决定是否重试。"
@@ -326,7 +257,7 @@ export function SessionPage({
         !signal.aborted &&
         useWorkspaceStore.getState().snapshot?.id === restored.id
       ) {
-        workspaceReads.current++;
+        invalidateWorkspaceRead();
         useWorkspaceStore.setState({ snapshot: restored });
         useTaskStore.setState({
           task: null,
@@ -342,64 +273,57 @@ export function SessionPage({
       await api<void>("/auth/logout", { method: "POST", signal });
       if (signal.aborted) return;
       clearSession(false);
-      router.replace("/login");
-    });
+    }, true);
 
-  if (!ready || loading || (page === "login" && account && !error))
+  const retryAuth =
+    authStatus === "error" ? () => void checkSession(true) : undefined;
+  const retryContent =
+    retryAuth ?? (workspaceError ? retryWorkspace : undefined);
+  const contentPending =
+    !account || workspaceStatus === "idle" || workspaceStatus === "loading";
+
+  if (page === "login")
     return (
-      <main id="main" className="shell empty" role="status">
-        {page === "workspace" &&
-        task?.task_type === "generate" &&
-        !terminal(task)
-          ? "正在生成行程…"
-          : "正在读取会话…"}
-      </main>
+      <LoginForm
+        onLogin={login}
+        sessionExpired={expired}
+        sessionPending={authStatus !== "anonymous"}
+        sessionError={authError || workspaceError}
+        onRetrySession={retryContent}
+      />
     );
-  if (page === "login" && !account)
-    return <LoginForm onLogin={login} sessionExpired={expired} />;
-  if (!account || (error && page === "login"))
+
+  if (!initialized)
     return (
-      <main id="main" className="shell empty">
-        {error ? (
-          <>
-            <p role="alert">{error}</p>
-            <SemiButton
-              theme="light"
-              onClick={() => {
-                if (lifetime.current) void initialize(lifetime.current.signal);
-              }}
-            >
-              重试
-            </SemiButton>
-          </>
-        ) : (
-          <p role="status">正在前往登录页…</p>
-        )}
-      </main>
+      <AppLoading error={authError || workspaceError} onRetry={retryContent} />
     );
 
   if (page === "plan")
     return (
       <PlanForm
-        hasWorkspace={!!snapshot}
+        hasWorkspace={!!account && !!snapshot}
+        sessionPending={!account || workspaceStatus !== "ready"}
+        onRetrySession={retryContent}
         onIntent={(intent) => {
           void submit(intent);
         }}
         busy={busy}
-        blocked={conflictActive()}
-        error={error}
-        account={account.username}
+        blocked={!!account && !!task && !terminal(task)}
+        error={error || authError || workspaceError}
+        account={account?.username}
         onLogout={logout}
       />
     );
   return (
     <Workspace
-      data={snapshot}
-      task={task ?? undefined}
+      data={account ? snapshot : null}
+      task={account ? (task ?? undefined) : undefined}
+      contentPending={contentPending}
+      onRetryContent={retryContent}
       reconnecting={connection === "reconnecting"}
-      account={account.username}
+      account={account?.username}
       onLogout={logout}
-      error={error}
+      error={error || authError || workspaceError}
       busy={busy}
       chatActions={{
         pending: pendingChat,
@@ -423,7 +347,7 @@ export function SessionPage({
         undo: undoChat,
         reconcile,
       }}
-      MapView={mapEnabled && mapAllowed ? AmapView : undefined}
+      MapView={account && mapEnabled && mapAllowed ? AmapView : undefined}
       onCancel={() =>
         action(async (signal) => {
           if (!task) return;
@@ -442,7 +366,7 @@ export function SessionPage({
             confirmed.sequence >= current.sequence
           ) {
             useTaskStore.setState({ task: confirmed, connection: "idle" });
-            if (confirmed.task_type === "chat") await refresh();
+            if (confirmed.task_type === "chat") await readWorkspace(true);
           }
         })
       }
@@ -455,7 +379,7 @@ export function SessionPage({
             pendingChat: null,
             connection: "idle",
           });
-          await refresh();
+          await readWorkspace(true);
         })
       }
     />

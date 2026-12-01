@@ -36,6 +36,30 @@ async function submit(page: Page, replace = false) {
   return (await accepted.json()).task_id as string;
 }
 
+async function reloadWorkspace(page: Page) {
+  const workspace = Promise.withResolvers<void>();
+  await page.route(
+    "**/api/v1/workspace",
+    async (route) => {
+      await workspace.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await page.reload();
+    await expect(
+      page.getByRole("status", { name: "应用加载中" }),
+    ).toBeVisible();
+    await expect(page.getByRole("navigation")).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { name: /^(正在生成行程|大连行程)$/ }),
+    ).toHaveCount(0);
+  } finally {
+    workspace.resolve();
+  }
+}
+
 test("browser to FastAPI, real Graph, SSE and atomic workspace", async ({
   page,
   request,
@@ -109,7 +133,7 @@ test("browser to FastAPI, real Graph, SSE and atomic workspace", async ({
       await request.post("http://127.0.0.1:8000/test-only/disconnect/" + id)
     ).status(),
   ).toBe(204);
-  await page.reload();
+  await reloadWorkspace(page);
   await expect(page.getByText("连接中断，正在重连")).toBeVisible();
   await expect
     .poll(async () => {
@@ -186,7 +210,7 @@ test("browser to FastAPI, real Graph, SSE and atomic workspace", async ({
   await dates.getByRole("button", { name: /第 7 天/ }).click();
   await expect(page.getByRole("heading", { name: "样本游览" })).toBeVisible();
   sdkAvailable = true;
-  await page.reload();
+  await reloadWorkspace(page);
   await expect(dates.getByRole("button")).toHaveCount(7);
   const visit = page
     .getByRole("button", { name: /滨海历史文化与自然景观综合展示中心/ })
@@ -219,10 +243,6 @@ test("browser to FastAPI, real Graph, SSE and atomic workspace", async ({
   await expect(page).toHaveURL(/\/login$/);
   await login(page);
   await expect(page).toHaveURL(/\/plan$/);
-  // /plan 重新挂载会经 session-page.tsx initialize() 重放 /auth/me + /workspace。
-  // 须等表单真正渲染（挂载请求序列全部落地）后再让会话失效，否则在途请求
-  // 在 expire 之后返回 401，会走 clearSession 提前弹回登录页，破坏本用例
-  // 预期的失效触发路径。
   await expect(page.getByRole("button", { name: "生成行程" })).toBeVisible();
   expect(
     (
@@ -231,7 +251,10 @@ test("browser to FastAPI, real Graph, SSE and atomic workspace", async ({
       )
     ).status(),
   ).toBe(204);
-  await page.getByRole("link", { name: "行程", exact: true }).click();
+  // Returning to the tab revalidates the shared session without remounting a page.
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByText("会话已失效，请重新登录。")).toBeVisible();
   expect(

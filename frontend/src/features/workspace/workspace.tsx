@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useRef, useState, type ComponentType } from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import {
   CalendarDays,
   ChevronDown,
@@ -13,7 +13,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { AppHeader } from "@/components/app-header";
-import { Button, Popconfirm } from "@douyinfe/semi-ui-19";
+import { Button, Popconfirm, Skeleton } from "@douyinfe/semi-ui-19";
 import type {
   Day,
   Poi,
@@ -30,11 +30,43 @@ export interface MapProps {
   selected: string | null;
   onSelect: (id: string) => void;
 }
+function WorkspaceLoading() {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const delay = window.setTimeout(() => setVisible(true), 250);
+    return () => window.clearTimeout(delay);
+  }, []);
+
+  return (
+    <section className="min-h-56 pt-4" aria-busy="true" aria-label="行程内容">
+      {visible && (
+        <>
+          <span className="sr-only" role="status">
+            正在加载行程
+          </span>
+          <div aria-hidden="true">
+            <Skeleton
+              placeholder={
+                <>
+                  <Skeleton.Title style={{ width: "min(16rem, 60%)" }} />
+                  <Skeleton.Paragraph rows={3} />
+                </>
+              }
+            />
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function Workspace({
   data,
   MapView,
   task,
   reconnecting,
+  contentPending,
+  onRetryContent,
   onCancel,
   account,
   onLogout,
@@ -48,6 +80,8 @@ export function Workspace({
   MapView?: ComponentType<MapProps>;
   task?: TaskSnapshot;
   reconnecting?: boolean;
+  contentPending?: boolean;
+  onRetryContent?: () => void;
   onCancel?: () => void;
   account?: string;
   onLogout?: () => void;
@@ -102,9 +136,14 @@ export function Workspace({
       <main id="main" className="shell workspace">
         {preview && <p className="preview-caption">合成预览 · 示例行程</p>}
         {error && (
-          <p className="notice danger" role="alert">
-            {error}
-          </p>
+          <div className="notice danger" role="alert">
+            <p>{error}</p>
+            {onRetryContent && (
+              <Button theme="borderless" onClick={onRetryContent}>
+                重试
+              </Button>
+            )}
+          </div>
         )}
         {!chatOpen && chatActions?.error && (
           <p className="notice danger" role="alert">
@@ -285,19 +324,23 @@ export function Workspace({
             <p className="hint">行程生成后会自动显示在这里。当前进度见上方。</p>
           </section>
         ) : !day || !itinerary || !budget ? (
-          <section className="empty">
-            <MapPin size={28} />
-            <h1>暂无行程</h1>
-            {workspaceBlocked ? (
-              <Button theme="light" disabled>
-                规划一次旅行
-              </Button>
-            ) : (
-              <Link className="button primary" href={path}>
-                规划一次旅行
-              </Link>
-            )}
-          </section>
+          onRetryContent ? null : contentPending ? (
+            <WorkspaceLoading />
+          ) : (
+            <section className="empty">
+              <MapPin size={28} />
+              <h1>暂无行程</h1>
+              {workspaceBlocked ? (
+                <Button theme="light" disabled>
+                  规划一次旅行
+                </Button>
+              ) : (
+                <Link className="button primary" href={path}>
+                  规划一次旅行
+                </Link>
+              )}
+            </section>
+          )
         ) : (
           <>
             <nav className="day-nav" aria-label="行程日期">

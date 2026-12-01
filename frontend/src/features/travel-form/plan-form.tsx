@@ -65,6 +65,8 @@ const transportIcons = { transit: TrainFront, driving: Car, any: Footprints };
 export function PlanForm({
   preview = false,
   hasWorkspace = false,
+  sessionPending,
+  onRetrySession,
   onIntent,
   busy,
   blocked,
@@ -74,6 +76,8 @@ export function PlanForm({
 }: {
   preview?: boolean;
   hasWorkspace?: boolean;
+  sessionPending?: boolean;
+  onRetrySession?: () => void;
   onIntent?: (intent: PlanIntent) => void | Promise<void>;
   busy?: boolean;
   blocked?: boolean;
@@ -113,7 +117,7 @@ export function PlanForm({
   const invalid = Object.keys(errors).length > 0;
 
   function submit(values: Requirements) {
-    if (!onIntent || busy || blocked) return;
+    if (!onIntent || busy || blocked || sessionPending) return;
     if (hasWorkspace) setPending(values);
     else onIntent(buildPlanIntent(values, false));
   }
@@ -347,11 +351,16 @@ export function PlanForm({
                 请等待当前任务结束后再规划。
               </span>
             )}
+            {onRetrySession && (
+              <Button theme="light" onClick={onRetrySession}>
+                重试
+              </Button>
+            )}
             <span ref={submitButton} className="plan-submit-slot">
               <Button
                 htmlType="submit"
                 theme="solid"
-                disabled={!onIntent || busy || blocked}
+                disabled={!onIntent || busy || blocked || sessionPending}
                 loading={busy}
               >
                 {busy ? "正在提交…" : "生成行程"}
