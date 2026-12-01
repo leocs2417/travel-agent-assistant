@@ -33,7 +33,7 @@
 
 - **前端**沿用架构技术栈，采用 pnpm 和 lockfile、ESLint、Prettier、TypeScript Strict Mode、Vitest 和 Playwright。按 feature 组织，页面负责组合，跨模块编排不放入业务组件。优先局部 React State，必要共享状态才放入 Zustand。服务端是正式业务状态唯一可信来源。完整行程、敏感状态和凭据不得写入浏览器持久存储。类型与 Pydantic/OpenAPI 契约同步。UI-UX-PRO-MAX 可辅助视觉和交互，产品范围、后端逻辑及数据契约以冻结基线为准。
 - **后端**使用 uv 与 lockfile、Ruff、Ruff Format、mypy、pytest 和 pytest-asyncio。关键函数与数据结构标注类型，外部数据与 API 边界用 Pydantic 校验。业务计算优先纯函数及确定性规则，异步 I/O 避免阻塞事件循环。按架构统一时间、金额、距离、耗时和时区。异常分型并保留有用诊断。可变状态集中于受控 Store，Service 负责正式业务提交。
-- 工具版本及配置在 Phase 4.1 确定。
+- 工具版本及配置以 `backend/pyproject.toml` 与 `frontend/package.json` 为准（Phase 4.1 已确定）。
 
 ## Agent 专项约束
 
@@ -49,6 +49,8 @@
 - 真实服务验证须显式开启，先确认授权、必要的数据处理许可和独立调用预算。记录实际调用数、结果及失败原因，在授权范围内执行。
 
 ## Phase 4 分段计划
+
+状态：4.1～4.7 已验收，4.8-B 接受 PARTIAL 结论，4.8-C 真实地图验收转入人工体验，证据见 [ACCEPTANCE.md](docs/ACCEPTANCE.md)。本章为已执行完毕的历史分段计划，保留依赖、范围与验收门槛作验收依据，不再作为活跃开发计划。
 
 每段独立验收。以下是依赖、范围与验收门槛，详细方案在对应阶段启动前确定。完成一段后等待人工确认再进入下一段。
 
