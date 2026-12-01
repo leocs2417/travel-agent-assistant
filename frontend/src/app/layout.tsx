@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="zh-CN" className={GeistSans.variable}>
-      <body>
+      <body className="app-theme">
         <SemiProvider>
           <a className="skip-link" href="#main">
             跳到主要内容

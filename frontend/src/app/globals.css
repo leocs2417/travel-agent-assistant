@@ -6,13 +6,14 @@
   --surface: #ffffff;
   --foreground: #202923;
   --muted-foreground: #58665c;
-  --primary: #315c48;
+  --primary-rgb: 49, 92, 72; /* #315c48 */
+  --primary: rgb(var(--primary-rgb));
   --primary-foreground: #ffffff;
   --secondary: #72957d;
   --selected: #e2ebe1;
   --border: #e1e6df;
   --input-border: #78877c;
-  --ring: #315c48;
+  --ring: var(--primary);
   --danger: #9b3832;
   --danger-bg: #fceeeb;
   --warning: #725115;
@@ -26,16 +27,16 @@
  * Semi Design 主题覆盖（森林绿 + 暖白）。
  * Semi 语义变量以 rgba(var(--semi-<hue>-n), a) 形式派生，
  * 因此覆盖基元 RGB 三元组即可联动全部 hover/active/light 派生色。
- * 本块位于 semi.min.css 之后加载，同特异性下按源顺序生效。
+ * 在应用 body 上提高覆盖规则的特异性，避免后加载的 Semi 默认色盘覆盖。
  */
-body {
+body.app-theme {
   /* primary（森林绿 #315c48）：驱动 --semi-color-primary / info / link / focus-border */
   --semi-blue-0: 226, 235, 225;
   --semi-blue-1: 205, 221, 200;
   --semi-blue-2: 181, 206, 174;
   --semi-blue-3: 141, 178, 130;
   --semi-blue-4: 96, 135, 101;
-  --semi-blue-5: 49, 92, 72;
+  --semi-blue-5: var(--primary-rgb);
   --semi-blue-6: 41, 78, 61;
   --semi-blue-7: 34, 64, 50;
   --semi-blue-8: 24, 47, 36;
