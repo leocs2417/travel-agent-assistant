@@ -1,6 +1,6 @@
 # Travel Agent Assistant · Phase 1 产品需求文档
 
-状态：V1.0 需求基线，已冻结，含 Phase 2 人工确认补充；另含 V1.1 行政区划评审调整（2026-11-30，见 EDIT-01、DATA-04、AC-08 与第 8 节）  
+状态：**V1.1 需求冻结（2026-11-30）**。V1.0 需求基线已冻结（含 Phase 2 人工确认补充），V1.1 行政区划评审调整（见 EDIT-01、DATA-04、AC-08 与第 8 节）已随 V1.1 Development Freeze 一并冻结；功能实现范围以实际代码为准，真实验证状态见 [ACCEPTANCE](ACCEPTANCE.md)。  
 仓库：`travel-agent-assistant`  
 数据依据：[Phase 0 验证报告](../poc/results/report.md) · [测试摘要](../poc/results/summary.json)
 
