@@ -1,0 +1,21 @@
+---
+import Default from '@astrojs/starlight/components/MarkdownContent.astro';
+---
+
+<Default><slot /></Default>
+
+<script>
+  for (const image of document.querySelectorAll<HTMLImageElement>(
+    '.sl-markdown-content :is(p, figure) > img',
+  )) {
+    const link = document.createElement('a');
+    link.className = 'showcase-image-link';
+    link.href = image.src;
+    link.setAttribute('aria-label', `查看大图：${image.alt}`);
+
+    const label = document.createElement('span');
+    label.textContent = '查看大图';
+    image.before(link);
+    link.append(image, label);
+  }
+</script>

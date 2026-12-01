@@ -13,6 +13,10 @@ export default defineConfig({
       defaultLocale: 'root',
       locales: { root: { label: '简体中文', lang: 'zh-CN' } },
       favicon: '/favicon.svg',
+      components: {
+        MarkdownContent: './src/components/MarkdownContent.astro',
+        Search: './src/components/HiddenSearch.astro',
+      },
       social: [
         { icon: 'github', label: 'GitHub', href: 'https://github.com/leocs2417/travel-agent-assistant' },
       ],
