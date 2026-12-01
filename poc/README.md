@@ -2,7 +2,7 @@
 
 将项目根目录的 `.env.example` 复制为 `.env`，填入高德开放平台应用 `travel-agent` 的 Web 服务 Key（`agent-server`）、JS API Key（`agent-web`）和对应的 JS 安全密钥。也可直接设置同名进程环境变量。
 
-配置完成后，先建立 MCP 会话并获取实际工具列表与参数 Schema。业务测试及地图页面依赖该结果。阶段状态见 [验证记录](results/report.md) 和 [摘要](results/summary.json)。
+配置完成后，先建立 MCP 会话并获取实际工具列表与参数 Schema。业务测试及地图页面依赖该结果。阶段状态见 [验证记录](results/report.md)；结构化摘要由本地生成。
 
 ## 安装与运行
 
@@ -19,7 +19,7 @@ python3 -m venv .venv
 
 ## 本轮结果和本地地图
 
-阶段结论见 [验证报告](results/report.md) 和 [结构化摘要](results/summary.json)。原始记录按轮次保存。累计 86 次业务调用及地图初始化，剩余 14 次。复跑前先按剩余预算选择单条验证，完整采样会超出预算。
+阶段结论见 [验证报告](results/report.md)；结构化摘要由本地生成，不随仓库分发。原始记录按轮次保存。累计 86 次业务调用及地图初始化，剩余 14 次。复跑前先按剩余预算选择单条验证，完整采样会超出预算。
 
 使用已保存的真实 POI 启动地图验证：
 

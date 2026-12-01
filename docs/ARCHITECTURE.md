@@ -1,7 +1,7 @@
 # Travel Agent Assistant · 技术架构
 
 状态：**V1.1 架构冻结（2026-11-30）**。V1.0 基线评审通过，V1.1 行政区划调整（§5、§7、§17）已实现并随 V1.1 Development Freeze 冻结；本文与实际代码实现一致。  
-依据：[冻结 PRD 与 Phase 2 补充决策](PRD.md) · [Phase 0 报告](../poc/results/report.md) · [实测摘要](../poc/results/summary.json)
+依据：[冻结 PRD 与 Phase 2 补充决策](PRD.md) · [Phase 0 报告](../poc/results/report.md)（结构化摘要为本地生成产物）
 
 ## 1. 目标、原则与范围
 

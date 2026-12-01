@@ -2,7 +2,7 @@
 
 基于 LLM 与高德地图的 AI 旅行规划助手：输入城市与日期，自动生成国内单城市 1～7 天行程，并通过 AI 对话完成问答与局部修改。个人作品集项目，V1.1 已开发冻结。
 
-工程案例与实现说明另见静态文档站：<https://showcase.example.invalid>。文档站只发布 `website/` 的静态构建产物，不运行本仓库的业务应用，也不调用真实 LLM、MCP 或地图服务。
+工程案例与实现说明另见静态文档站：<https://showcase.example.invalid>。文档站只发布 `website/` 的静态构建产物，不运行本仓库的业务应用，也不调用真实 LLM、MCP 或地图服务。正式方案为托管平台 Nginx 静态托管。部署与回滚见 [发布记录](docs/showcase/PHASE-5-RELEASE.md)。
 
 ## 项目定位
 

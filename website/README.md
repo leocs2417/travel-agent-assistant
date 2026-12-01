@@ -34,4 +34,4 @@ pnpm preview
 
 正式访问地址：<https://showcase.example.invalid>。`astro.config.mjs` 的 `site` 已设为该地址，站点挂在子域名根路径，不设 `base`。
 
-公开仓库前的安全、授权与发布审查记录见 `docs/showcase/PUBLIC-RELEASE-CHECKLIST.md`。部署使用 `.github/workflows/deploy-website.yml`，仅构建本目录并上传 `dist/` 到 GitHub Pages，不构建 `frontend/` 或 `backend/`，也不注入任何业务密钥。仓库可见性、自定义域名与 DNS 由仓库所有者确认后执行。
+部署在本地完成构建，仅将 `dist/` 上传到托管平台的独立 Nginx 静态站点。站点不启动业务前端、后端或任何常驻 Node.js 进程。GitHub 用于托管源码，历史方案 GitHub Pages 已取消。实际发布状态、HTTPS、更新与回滚见 [发布记录](../docs/showcase/PHASE-5-RELEASE.md)，安全与授权审查见 [公开审查清单](../docs/showcase/PUBLIC-RELEASE-CHECKLIST.md)。
