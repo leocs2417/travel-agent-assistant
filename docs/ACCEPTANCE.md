@@ -1110,3 +1110,35 @@ SDK 的安全代理入口改为 `/_AMapService`，Session Cookie 在同一域名
 离线复现发现，任何阻塞性语义问题都会清空已有建议，导致单纯修正行程安排时也重新请求美食、注意事项及预算假设。修复后沿用已生成建议；仅在语义校验发现建议越界时重新生成。若修正移除了作为住宿区域依据的景点，删去失效的住宿建议。确定性校验、语义复核和有限修正继续生效。大连三天购物紧凑合成用例中，两轮安排修正分别复核，最终使用 7 次模型请求，仅生成一次建议。建议越界的回归仍验证重新生成。新增预算终态的脱敏按节点调用统计。
 
 后端 pytest 210 项、Ruff、mypy 和 Git Diff Check 通过。本轮未重跑真实任务，单任务预算保持 8 次请求及 200,000 预留 Token。
+
+## Semi Design UI 重构（北京时间 2026-12-01）
+
+**结论 PASS（离线范围），待人工视觉及交互验收。** 经人工授权单独解除前端 UI 层冻结，在 `refactor/semi-design-ui` 分支（基于 main `746129c`）以 Semi Design（`@douyinfe/semi-ui-19@2.105.2` + `@douyinfe/semi-icons@2.105.2`）替换 shadcn/ui + Radix UI。范围覆盖登录页、旅行需求页、规划工作台、AI 助手与全局基础组件（Button、Input、TextArea、Dropdown、Modal、Popconfirm、SideSheet）；React 19 经官方 `react19-adapter` 适配，主题以 RGB 三元组覆盖 Semi palette 基元保持森林绿暖白。后端、Graph、Prompt、API 契约、认证机制、Zustand 业务状态模型、SSE 生命周期、表单校验规则、行程数据结构、地图安全代理均未改动；核心框架版本未升级。
+
+依赖与清理：新增 Semi 两包；移除 `@radix-ui/react-alert-dialog`、`@radix-ui/react-dropdown-menu`、`clsx`、`tailwind-merge`；删除 `frontend/src/components/ui/button.tsx` 与 `frontend/src/lib/utils.ts`；`lucide-react` 仍被 Tailwind 自绘区域使用，保留。
+
+### 离线回归证据
+
+| 检查 | 命令 | 结果 |
+| --- | --- | --- |
+| ESLint | `pnpm lint` | 通过 |
+| Prettier | `pnpm format:check` | 通过 |
+| TypeScript | `pnpm typecheck` | 通过 |
+| Vitest | `pnpm test` | 10/10 通过 |
+| Playwright 离线 E2E | `pnpm exec playwright test --trace=retain-on-failure --repeat-each=2` | 30/30 通过（3.6 分钟） |
+| Next.js 生产构建 | `pnpm build` | 通过（7 路由） |
+| 生产 Preview 隔离门禁 | `pnpm exec playwright test --config=playwright.production.config.ts` | 1/1 通过（三个路由均不泄漏 Preview Fixture） |
+
+E2E 覆盖 1440×900、1024×768、768×1024、390×844 视口及移动端行程/地图切换、AI 助手全屏面板；未发现布局溢出、弹窗层级或 hydration 错误。
+
+### 缺陷修复与既有问题记录
+
+- **组件迁移适配缺陷（已修复）**：工作台「清除行程」的 Semi Popconfirm 确认回调原绑定 `onOk`，该属性在 Semi Popconfirm 中不存在（应为 `onConfirm`），导致点击「清除」无响应。属 UI 重构引入的适配问题，已修复并由 E2E 覆盖。
+- **既有测试竞态（已修复）**：`e2e/business.spec.ts` 会话失效用例在 `toHaveURL(/plan/)` 后立即请求 `test-only/expire-session`，与 `/plan` 重挂载时 `session-page.tsx initialize()` 的在途 `GET /auth/me` + `GET /workspace` 存在竞态——在途请求在 expire 后落地返回 401，走 `clearSession(true)` 提前弹回登录页。修复为等待「生成行程」按钮可见（证明挂载请求序列全部落地）后再触发失效；trace 开销会放大该窗口，属既有测试时序问题而非本次重构引入。
+- **历史偶发 preview:4（未复现，如实记录）**：早期全量运行中 `e2e/preview.spec.ts` 第 4 项曾出现「输入后取值丢失」的偶发失败。本轮以单 spec `--repeat-each=8`（80 项）、全量带 trace ×2、组合运行等条件复现取证，全部通过，未能复现；判定为当时环境的偶发（疑似旧 dev server 污染），未据此改动代码。
+
+### 约束与残余风险
+
+- 真实 LLM、MCP、地图初始化及外部调用均为 0；未合并 main、未推送远端、未部署。
+- 实体手机软键盘、完整读屏（辅助技术）验收未覆盖；真实地图交互验收维持 Phase 4.8-C 的人工体验安排。
+- UI 最终视觉与交互质量待人工验收；通过后恢复完整开发冻结状态。

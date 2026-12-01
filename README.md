@@ -19,7 +19,7 @@
 
 | 层 | 技术 |
 | --- | --- |
-| 前端 | Next.js 15（App Router）、React 19、TypeScript、Tailwind CSS 4、Radix UI、Zustand、React Hook Form + Zod、Vitest、Playwright |
+| 前端 | Next.js 15（App Router）、React 19、TypeScript、Semi Design + Tailwind CSS 4、Zustand、React Hook Form + Zod、Vitest、Playwright |
 | 后端 | Python 3.12、FastAPI、LangGraph、MCP SDK、OpenAI SDK、Pydantic v2、uvicorn |
 | 存储 | JSON 账号文件（Argon2id）、进程内状态 Store，无外部数据库 |
 | 质量 | Ruff、mypy（strict）、pytest、ESLint、Prettier、Playwright E2E |

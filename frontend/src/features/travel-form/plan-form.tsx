@@ -2,19 +2,17 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Button, Input, TextArea } from "@douyinfe/semi-ui-19";
+import { IconMinus, IconPlus } from "@douyinfe/semi-icons";
 import {
-  ArrowRight,
   CalendarDays,
   Car,
   Footprints,
   MapPin,
-  Minus,
-  Plus,
   TrainFront,
 } from "lucide-react";
-import { useForm, useWatch } from "react-hook-form";
+import { useController, useForm, useWatch } from "react-hook-form";
 import { AppHeader } from "@/components/app-header";
-import { Button, Input } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   interests,
@@ -97,10 +95,21 @@ export function PlanForm({
     getValues,
     formState: { errors },
   } = form;
+  const { field: cityField } = useController({ control, name: "city" });
+  const { field: departureField } = useController({
+    control,
+    name: "departure",
+  });
+  const { field: budgetField } = useController({ control, name: "budget_cny" });
+  const { field: notesField } = useController({ control, name: "notes" });
   const notes = useWatch({ control, name: "notes" });
   const [pending, setPending] = useState<Requirements | null>(null);
   const summary = useRef<HTMLDivElement>(null);
-  const submitButton = useRef<HTMLButtonElement>(null);
+  /*
+   * Semi Button 是 class 组件，其 React ref 指向组件实例而非 button 元素，
+   * 实例无 focus 方法。用原生 span 包裹后查询内部 button 以恢复焦点行为。
+   */
+  const submitButton = useRef<HTMLSpanElement>(null);
   const invalid = Object.keys(errors).length > 0;
 
   function submit(values: Requirements) {
@@ -111,6 +120,12 @@ export function PlanForm({
 
   function focusSummary() {
     requestAnimationFrame(() => summary.current?.focus());
+  }
+
+  function focusSubmit() {
+    requestAnimationFrame(() => {
+      submitButton.current?.querySelector("button")?.focus();
+    });
   }
 
   function fieldAttrs(name: keyof PlanFields, hint = false) {
@@ -164,14 +179,12 @@ export function PlanForm({
             <h2 id="trip-basics">基本信息</h2>
             <div className="trip-fields trip-location">
               <Field name="city" label="目的地" error={errors.city?.message}>
-                <div className="adorned-input">
-                  <MapPin size={17} aria-hidden />
-                  <Input
-                    placeholder="输入境内单个城市"
-                    {...fieldAttrs("city")}
-                    {...register("city")}
-                  />
-                </div>
+                <Input
+                  placeholder="输入境内单个城市"
+                  prefix={<MapPin size={17} aria-hidden />}
+                  {...fieldAttrs("city")}
+                  {...cityField}
+                />
               </Field>
               <Field
                 name="departure"
@@ -182,7 +195,7 @@ export function PlanForm({
                   type="date"
                   min={today}
                   {...fieldAttrs("departure")}
-                  {...register("departure")}
+                  {...departureField}
                 />
               </Field>
             </div>
@@ -206,10 +219,17 @@ export function PlanForm({
                       ) : (
                         <Button
                           key={delta}
-                          variant="ghost"
+                          theme="borderless"
                           aria-label={
                             (delta < 0 ? "减少" : "增加") +
                             (name === "days" ? "旅行天数" : "出行人数")
+                          }
+                          icon={
+                            delta < 0 ? (
+                              <IconMinus size="small" />
+                            ) : (
+                              <IconPlus size="small" />
+                            )
                           }
                           onClick={() => {
                             const next = Math.max(
@@ -224,9 +244,7 @@ export function PlanForm({
                               { shouldValidate: true },
                             );
                           }}
-                        >
-                          {delta < 0 ? <Minus size={16} /> : <Plus size={16} />}
-                        </Button>
+                        />
                       ),
                     )}
                   </div>
@@ -238,15 +256,13 @@ export function PlanForm({
                 hint="整团人民币预算，包含门票、餐饮、住宿和市内交通，不含城际往返。"
                 error={errors.budget_cny?.message}
               >
-                <div className="adorned-input">
-                  <span aria-hidden>¥</span>
-                  <Input
-                    inputMode="decimal"
-                    placeholder="输入预算金额"
-                    {...fieldAttrs("budget_cny", true)}
-                    {...register("budget_cny")}
-                  />
-                </div>
+                <Input
+                  inputMode="decimal"
+                  placeholder="输入预算金额"
+                  prefix="¥"
+                  {...fieldAttrs("budget_cny", true)}
+                  {...budgetField}
+                />
               </Field>
             </div>
           </section>
@@ -307,15 +323,14 @@ export function PlanForm({
               label="其他旅行需求（选填）"
               error={errors.notes?.message}
             >
-              <textarea
-                className="input"
+              <TextArea
                 rows={3}
                 placeholder="例如：避开长距离步行，想多留一点时间参观博物馆"
                 {...fieldAttrs("notes")}
-                {...register("notes")}
+                {...notesField}
               />
               <p className="hint text-right">
-                {Array.from(notes).length} / 1000
+                {Array.from(notes ?? "").length} / 1000
               </p>
             </Field>
           </section>
@@ -332,13 +347,16 @@ export function PlanForm({
                 请等待当前任务结束后再规划。
               </span>
             )}
-            <Button
-              ref={submitButton}
-              type="submit"
-              disabled={!onIntent || busy || blocked}
-            >
-              {busy ? "正在提交…" : "生成行程"} <ArrowRight size={17} />
-            </Button>
+            <span ref={submitButton} className="plan-submit-slot">
+              <Button
+                htmlType="submit"
+                theme="solid"
+                disabled={!onIntent || busy || blocked}
+                loading={busy}
+              >
+                {busy ? "正在提交…" : "生成行程"}
+              </Button>
+            </span>
           </footer>
         </form>
         <ConfirmDialog
@@ -346,7 +364,7 @@ export function PlanForm({
           onOpenChange={(open) => {
             if (!open) {
               setPending(null);
-              requestAnimationFrame(() => submitButton.current?.focus());
+              focusSubmit();
             }
           }}
           onConfirm={() => {

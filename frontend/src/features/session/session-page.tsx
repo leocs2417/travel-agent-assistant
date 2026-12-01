@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { LoginForm, type Credentials } from "@/features/auth/login-form";
+import { Button as SemiButton } from "@douyinfe/semi-ui-19";
 import { PlanForm } from "@/features/travel-form/plan-form";
 import { Workspace } from "@/features/workspace/workspace";
 import { AmapView } from "@/features/workspace/amap-view";
@@ -362,14 +363,14 @@ export function SessionPage({
         {error ? (
           <>
             <p role="alert">{error}</p>
-            <button
-              className="button button-outline"
+            <SemiButton
+              theme="light"
               onClick={() => {
                 if (lifetime.current) void initialize(lifetime.current.signal);
               }}
             >
               重试
-            </button>
+            </SemiButton>
           </>
         ) : (
           <p role="status">正在前往登录页…</p>

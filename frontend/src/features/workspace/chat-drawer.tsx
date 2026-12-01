@@ -2,8 +2,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { MessageCircle, Send, Undo2, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { MessageCircle, Send, Undo2 } from "lucide-react";
+import { Button as SemiButton, SideSheet } from "@douyinfe/semi-ui-19";
+import { IconClose } from "@douyinfe/semi-icons";
 import type { PendingChat } from "@/features/session/stores";
 import type { TaskSnapshot, WorkspaceSnapshot } from "@/lib/contracts";
 import { TaskProgress } from "./task-progress";
@@ -37,14 +38,14 @@ export function UndoButton({
   actions: ChatActions;
 }) {
   return (
-    <Button
-      variant="outline"
+    <SemiButton
+      theme="light"
+      icon={<Undo2 size={16} aria-hidden />}
       onClick={actions.undo}
       disabled={!data.can_undo || actions.blocked || actions.undoing}
     >
-      <Undo2 size={16} aria-hidden />
       {actions.undoing ? "正在撤销…" : "撤销最近一次修改"}
-    </Button>
+    </SemiButton>
   );
 }
 
@@ -67,8 +68,6 @@ export function ChatDrawer({
   open: boolean;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
   const history = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const follow = useRef(true);
@@ -95,31 +94,27 @@ export function ChatDrawer({
     ),
   ];
 
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    if (open && !element.open) {
-      element.showModal();
-      closeButton.current?.focus();
-      follow.current = true;
-    } else if (!open && element.open) {
-      element.close();
-    }
+  useEffect(() => {
+    if (!open) return;
+    follow.current = true;
+    document.querySelector<HTMLButtonElement>(".semi-sidesheet-close")?.focus();
   }, [open]);
 
   useEffect(() => {
     const viewport = window.visualViewport;
-    const element = dialog.current;
-    if (!open || !viewport || !element) return;
+    if (!open || !viewport) return;
     function size() {
-      if (viewport && element)
-        element.style.setProperty("--chat-viewport", viewport.height + "px");
+      if (viewport)
+        document.documentElement.style.setProperty(
+          "--chat-viewport",
+          viewport.height + "px",
+        );
     }
     size();
     viewport.addEventListener("resize", size);
     return () => {
       viewport.removeEventListener("resize", size);
-      element.style.removeProperty("--chat-viewport");
+      document.documentElement.style.removeProperty("--chat-viewport");
     };
   }, [open]);
 
@@ -149,34 +144,113 @@ export function ChatDrawer({
   }
 
   return (
-    <dialog
-      className="chat-drawer"
-      ref={dialog}
-      aria-labelledby="chat-title"
-      aria-describedby="chat-context"
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-    >
-      <header className="chat-header">
-        <MessageCircle size={21} aria-hidden />
-        <div>
-          <h2 id="chat-title">AI 行程助手</h2>
-          <p id="chat-context">
-            {data.requirements.city} · {data.requirements.days} 天行程
-          </p>
+    <SideSheet
+      visible={open}
+      onCancel={onClose}
+      placement="right"
+      closeOnEsc
+      width={480}
+      /*
+       * 关闭动画的卸载依赖 animationend 事件，在 headless 与高频
+       * 重渲染下存在事件丢失导致内容滞留 DOM 的风险；关闭即卸载，
+       * 不做进出动画。
+       */
+      motion={false}
+      closeIcon={<IconClose aria-label="关闭行程助手" />}
+      aria-label="AI 行程助手"
+      title={
+        <div className="chat-title">
+          <MessageCircle size={21} aria-hidden />
+          <div>
+            <h2>AI 行程助手</h2>
+            <p>
+              {data.requirements.city} · {data.requirements.days} 天行程
+            </p>
+          </div>
         </div>
-        <Button
-          ref={closeButton}
-          variant="ghost"
-          className="chat-close"
-          aria-label="关闭行程助手"
-          onClick={onClose}
-        >
-          <X size={20} aria-hidden />
-        </Button>
-      </header>
+      }
+      footer={
+        <div className="chat-footer">
+          {showTask && task && (
+            <TaskProgress
+              task={task}
+              busy={actions.mutating}
+              reconnecting={reconnecting}
+              onCancel={onCancel}
+              planHref={planHref}
+            />
+          )}
+          {actions.error && (
+            <p role="alert" className="notice danger">
+              {actions.error}
+            </p>
+          )}
+          {actions.needsRefresh && (
+            <SemiButton
+              theme="light"
+              disabled={actions.sending}
+              onClick={actions.reconcile}
+            >
+              刷新对话状态
+            </SemiButton>
+          )}
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submit();
+            }}
+          >
+            <label htmlFor="chat-input">消息</label>
+            <textarea
+              ref={input}
+              id="chat-input"
+              className="input"
+              rows={3}
+              value={draft}
+              aria-invalid={!!validation}
+              aria-describedby={
+                validation ? "chat-validation" : "chat-instructions"
+              }
+              placeholder="询问或调整你的行程"
+              onChange={(event) => {
+                setDraft(event.target.value);
+                setValidation("");
+              }}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing &&
+                  event.nativeEvent.keyCode !== 229
+                ) {
+                  event.preventDefault();
+                  void submit();
+                }
+              }}
+            />
+            {validation && (
+              <p id="chat-validation" role="alert" className="field-error">
+                {validation}
+              </p>
+            )}
+            <p id="chat-instructions" className="hint">
+              Enter 发送，Shift + Enter 换行
+            </p>
+            <div className="chat-buttons">
+              <UndoButton data={data} actions={actions} />
+              <SemiButton
+                theme="solid"
+                htmlType="submit"
+                disabled={actions.blocked || actions.sending}
+              >
+                <Send size={16} aria-hidden />
+                {actions.sending ? "正在发送…" : "发送"}
+              </SemiButton>
+            </div>
+          </form>
+        </div>
+      }
+    >
       <div
         className="chat-history"
         ref={history}
@@ -194,13 +268,13 @@ export function ChatDrawer({
             <p>可以询问已安排的景点，也可以提出具体修改。</p>
             <div className="chat-examples">
               {examples.map((example) => (
-                <Button
+                <SemiButton
                   key={example}
-                  variant="outline"
+                  theme="light"
                   onClick={() => edit(example)}
                 >
                   {example}
-                </Button>
+                </SemiButton>
               ))}
             </div>
           </div>
@@ -244,9 +318,12 @@ export function ChatDrawer({
               <div className="chat-bubble">
                 <p>{pending.message}</p>
                 {failed && (
-                  <Button variant="ghost" onClick={() => edit(pending.message)}>
+                  <SemiButton
+                    theme="borderless"
+                    onClick={() => edit(pending.message)}
+                  >
                     重新编辑
-                  </Button>
+                  </SemiButton>
                 )}
               </div>
             </li>
@@ -260,81 +337,6 @@ export function ChatDrawer({
           </ul>
         )}
       </div>
-      <footer className="chat-footer">
-        {open && showTask && task && (
-          <TaskProgress
-            task={task}
-            busy={actions.mutating}
-            reconnecting={reconnecting}
-            onCancel={onCancel}
-            planHref={planHref}
-          />
-        )}
-        {actions.error && (
-          <p role="alert" className="notice danger">
-            {actions.error}
-          </p>
-        )}
-        {actions.needsRefresh && (
-          <Button
-            variant="outline"
-            disabled={actions.sending}
-            onClick={actions.reconcile}
-          >
-            刷新对话状态
-          </Button>
-        )}
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          <label htmlFor="chat-input">消息</label>
-          <textarea
-            ref={input}
-            id="chat-input"
-            className="input"
-            rows={3}
-            value={draft}
-            aria-invalid={!!validation}
-            aria-describedby={
-              validation ? "chat-validation" : "chat-instructions"
-            }
-            placeholder="询问或调整你的行程"
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setValidation("");
-            }}
-            onKeyDown={(event) => {
-              if (
-                event.key === "Enter" &&
-                !event.shiftKey &&
-                !event.nativeEvent.isComposing &&
-                event.nativeEvent.keyCode !== 229
-              ) {
-                event.preventDefault();
-                void submit();
-              }
-            }}
-          />
-          {validation && (
-            <p id="chat-validation" role="alert" className="field-error">
-              {validation}
-            </p>
-          )}
-          <p id="chat-instructions" className="hint">
-            Enter 发送，Shift + Enter 换行
-          </p>
-          <div className="chat-buttons">
-            <UndoButton data={data} actions={actions} />
-            <Button type="submit" disabled={actions.blocked || actions.sending}>
-              <Send size={16} aria-hidden />
-              {actions.sending ? "正在发送…" : "发送"}
-            </Button>
-          </div>
-        </form>
-      </footer>
-    </dialog>
+    </SideSheet>
   );
 }

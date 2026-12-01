@@ -11,7 +11,7 @@
 
 ## 2. 选型
 
-- **前端**采用 Next.js App Router、TypeScript、Tailwind CSS、shadcn/ui 与 pnpm。React Hook Form 和 Zod 管理表单交互校验，Zustand 保存当前页面状态和任务游标，Fetch API 获取快照及提交操作，EventSource 接收任务事件。登录和当前工作区以服务端为准；前端临时状态不写入持久浏览器存储。地图使用高德 JS API 2.0。
+- **前端**采用 Next.js App Router、TypeScript、Semi Design、Tailwind CSS 与 pnpm。基础控件与交互反馈统一使用 Semi Design（`@douyinfe/semi-ui-19`，含 React 19 适配器），主题经 CSS 变量覆盖为森林绿暖白；Tailwind 负责布局、响应式与业务样式。React Hook Form 和 Zod 管理表单交互校验，Zustand 保存当前页面状态和任务游标，Fetch API 获取快照及提交操作，EventSource 接收任务事件。登录和当前工作区以服务端为准；前端临时状态不写入持久浏览器存储。地图使用高德 JS API 2.0。
 - **后端**采用 Python、FastAPI、Pydantic、uv 和 pytest。FastAPI 统一同域 REST/SSE 入口，Pydantic 约束边界数据，单进程内存状态降低个人部署复杂度。
 - **Agent**采用 LangGraph 编排单 Agent 的两条工作流。模型接入由 OpenAI SDK 封装，初始目标为火山方舟 GLM-5.3-Flash，模型名称可配置。Python MCP SDK 使用高德 Streamable HTTP。模型 ID、方舟兼容性、结构化输出能力及限额待真实验证。
 - **前端测试**采用 Vitest 与 Playwright。依赖版本在工程初始化时确定。

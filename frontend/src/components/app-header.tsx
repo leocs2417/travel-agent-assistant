@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, LogOut } from "lucide-react";
-import * as Dropdown from "@radix-ui/react-dropdown-menu";
+import { Dropdown } from "@douyinfe/semi-ui-19";
+import { IconChevronDown, IconExit } from "@douyinfe/semi-icons";
 
 export function Brand() {
   return (
@@ -45,34 +45,36 @@ export function AppHeader({
           </Link>
         </nav>
         {(preview || account) && (
-          <Dropdown.Root>
-            <Dropdown.Trigger className="account-trigger" aria-label="用户菜单">
-              <span className="avatar">{account?.slice(0, 1) ?? "访"}</span>
-              <span className="account-name">{account ?? "预览访客"}</span>
-              <ChevronDown size={14} aria-hidden />
-            </Dropdown.Trigger>
-            <Dropdown.Portal>
-              <Dropdown.Content
-                align="end"
-                sideOffset={8}
-                className="menu-content"
-              >
+          <Dropdown
+            trigger="click"
+            position="bottomRight"
+            render={
+              <Dropdown.Menu>
                 {preview ? (
-                  <Dropdown.Item asChild>
-                    <Link href="/login?preview=1">
-                      <LogOut size={16} />
-                      离开预览
-                    </Link>
+                  <Dropdown.Item icon={<IconExit size="small" />}>
+                    <Link href="/login?preview=1">离开预览</Link>
                   </Dropdown.Item>
                 ) : (
-                  <Dropdown.Item onSelect={onLogout}>
-                    <LogOut size={16} />
+                  <Dropdown.Item
+                    icon={<IconExit size="small" />}
+                    onClick={onLogout}
+                  >
                     退出登录
                   </Dropdown.Item>
                 )}
-              </Dropdown.Content>
-            </Dropdown.Portal>
-          </Dropdown.Root>
+              </Dropdown.Menu>
+            }
+          >
+            <button
+              type="button"
+              className="account-trigger"
+              aria-label="用户菜单"
+            >
+              <span className="avatar">{account?.slice(0, 1) ?? "访"}</span>
+              <span className="account-name">{account ?? "预览访客"}</span>
+              <IconChevronDown size="small" aria-hidden />
+            </button>
+          </Dropdown>
         )}
       </div>
     </header>

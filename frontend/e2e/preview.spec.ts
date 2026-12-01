@@ -41,7 +41,7 @@ test("plan preserves form while confirming replacement", async ({ page }) => {
   await page.getByText("历史文化", { exact: true }).click();
   await page.getByText("自然风光", { exact: true }).click();
   await page.getByRole("button", { name: "生成行程" }).click();
-  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByLabel("目的地")).toHaveValue("大连");
   await page.getByRole("button", { name: "生成行程" }).click();

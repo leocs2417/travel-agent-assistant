@@ -13,6 +13,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { AppHeader } from "@/components/app-header";
+import { Button, Popconfirm } from "@douyinfe/semi-ui-19";
 import type {
   Day,
   Poi,
@@ -21,7 +22,6 @@ import type {
 } from "@/lib/contracts";
 import { paceLabels, transportLabels } from "@/lib/contracts";
 import { clock, cny, dayLabel } from "@/lib/presentation";
-import { Button } from "@/components/ui/button";
 import { ChatDrawer, UndoButton, type ChatActions } from "./chat-drawer";
 import { TaskProgress } from "./task-progress";
 
@@ -58,7 +58,11 @@ export function Workspace({
   preview?: boolean;
 }) {
   const [openFor, setOpenFor] = useState<string | null>(null);
-  const opener = useRef<HTMLButtonElement>(null);
+  /*
+   * Semi Button 是 class 组件，ref 指向实例而非 button 元素，无 focus 方法；
+   * 用原生 span 包裹后查询内部 button，供对话抽屉关闭后恢复焦点。
+   */
+  const opener = useRef<HTMLSpanElement>(null);
   const chatOpen = !!data && openFor === data.id;
   const active = task?.status === "PENDING" || task?.status === "RUNNING";
   const generating = active && task?.task_type === "generate";
@@ -129,20 +133,26 @@ export function Workspace({
             <div className="workspace-actions">
               {data && chatActions && (
                 <>
-                  <Button
-                    ref={opener}
-                    aria-haspopup="dialog"
-                    aria-expanded={chatOpen}
-                    onClick={() => setOpenFor(data.id)}
-                  >
-                    <MessageCircle size={17} aria-hidden /> AI 行程助手
-                  </Button>
+                  <span ref={opener}>
+                    <Button
+                      theme="light"
+                      aria-haspopup="dialog"
+                      aria-expanded={chatOpen}
+                      onClick={() => setOpenFor(data.id)}
+                    >
+                      <MessageCircle size={17} aria-hidden /> AI 行程助手
+                    </Button>
+                  </span>
                   <UndoButton data={data} actions={chatActions} />
                 </>
               )}
               {workspaceBlocked ? (
-                <Button variant="outline" disabled>
-                  <Plus size={18} /> 新建行程
+                <Button
+                  theme="light"
+                  disabled
+                  icon={<Plus size={18} aria-hidden />}
+                >
+                  新建行程
                 </Button>
               ) : (
                 <Link
@@ -155,15 +165,21 @@ export function Workspace({
                 </Link>
               )}
               {onClear && (
-                <button
-                  className="button button-outline"
-                  disabled={workspaceBlocked}
-                  onClick={() => {
-                    if (window.confirm("清除当前行程？")) onClear();
-                  }}
+                <Popconfirm
+                  title="清除当前行程？"
+                  content="清除后需重新填写需求并生成行程。"
+                  okText="清除"
+                  cancelText="保留"
+                  onConfirm={onClear}
                 >
-                  清除行程
-                </button>
+                  <Button
+                    theme="borderless"
+                    type="danger"
+                    disabled={workspaceBlocked}
+                  >
+                    清除行程
+                  </Button>
+                </Popconfirm>
               )}
             </div>
           </header>
@@ -273,7 +289,7 @@ export function Workspace({
             <MapPin size={28} />
             <h1>暂无行程</h1>
             {workspaceBlocked ? (
-              <Button variant="outline" disabled>
+              <Button theme="light" disabled>
                 规划一次旅行
               </Button>
             ) : (
@@ -478,7 +494,9 @@ export function Workspace({
             onCancel={onCancel ?? (() => undefined)}
             onClose={() => {
               setOpenFor(null);
-              requestAnimationFrame(() => opener.current?.focus());
+              requestAnimationFrame(() =>
+                opener.current?.querySelector("button")?.focus(),
+              );
             }}
           />
         )}

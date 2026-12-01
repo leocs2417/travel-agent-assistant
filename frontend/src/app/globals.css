@@ -21,10 +21,130 @@
   --success-bg: #eaf4ed;
   --shadow: 0 8px 24px rgb(32 41 35 / 10%);
 }
+
+/*
+ * Semi Design 主题覆盖（森林绿 + 暖白）。
+ * Semi 语义变量以 rgba(var(--semi-<hue>-n), a) 形式派生，
+ * 因此覆盖基元 RGB 三元组即可联动全部 hover/active/light 派生色。
+ * 本块位于 semi.min.css 之后加载，同特异性下按源顺序生效。
+ */
+body {
+  /* primary（森林绿 #315c48）：驱动 --semi-color-primary / info / link / focus-border */
+  --semi-blue-0: 226, 235, 225;
+  --semi-blue-1: 205, 221, 200;
+  --semi-blue-2: 181, 206, 174;
+  --semi-blue-3: 141, 178, 130;
+  --semi-blue-4: 96, 135, 101;
+  --semi-blue-5: 49, 92, 72;
+  --semi-blue-6: 41, 78, 61;
+  --semi-blue-7: 34, 64, 50;
+  --semi-blue-8: 24, 47, 36;
+  --semi-blue-9: 15, 30, 23;
+  /* secondary（苔绿 #72957d） */
+  --semi-light-blue-0: 234, 241, 233;
+  --semi-light-blue-1: 214, 226, 215;
+  --semi-light-blue-2: 187, 205, 189;
+  --semi-light-blue-3: 152, 178, 157;
+  --semi-light-blue-4: 133, 164, 141;
+  --semi-light-blue-5: 114, 149, 125;
+  --semi-light-blue-6: 97, 127, 107;
+  --semi-light-blue-7: 82, 107, 90;
+  --semi-light-blue-8: 65, 85, 70;
+  --semi-light-blue-9: 47, 62, 50;
+  /* success（#28634b） */
+  --semi-green-0: 234, 244, 237;
+  --semi-green-1: 213, 230, 219;
+  --semi-green-2: 183, 213, 194;
+  --semi-green-3: 142, 180, 158;
+  --semi-green-4: 91, 140, 116;
+  --semi-green-5: 40, 99, 75;
+  --semi-green-6: 34, 84, 63;
+  --semi-green-7: 28, 70, 52;
+  --semi-green-8: 21, 52, 39;
+  --semi-green-9: 13, 34, 25;
+  /* danger（#9b3832） */
+  --semi-red-0: 252, 238, 235;
+  --semi-red-1: 250, 221, 216;
+  --semi-red-2: 245, 196, 188;
+  --semi-red-3: 228, 150, 138;
+  --semi-red-4: 192, 103, 94;
+  --semi-red-5: 155, 56, 50;
+  --semi-red-6: 131, 47, 42;
+  --semi-red-7: 110, 39, 35;
+  --semi-red-8: 82, 29, 26;
+  --semi-red-9: 55, 19, 17;
+  /* warning（#725115） */
+  --semi-orange-0: 255, 244, 220;
+  --semi-orange-1: 255, 237, 199;
+  --semi-orange-2: 255, 225, 168;
+  --semi-orange-3: 232, 193, 109;
+  --semi-orange-4: 173, 137, 65;
+  --semi-orange-5: 114, 81, 21;
+  --semi-orange-6: 95, 68, 18;
+  --semi-orange-7: 79, 56, 15;
+  --semi-orange-8: 60, 42, 11;
+  --semi-orange-9: 40, 28, 7;
+  /* 中性灰阶（暖调：前景 #202923、边框 #e1e6df） */
+  --semi-grey-0: 247, 248, 245;
+  --semi-grey-1: 225, 230, 223;
+  --semi-grey-2: 199, 206, 197;
+  --semi-grey-3: 168, 177, 168;
+  --semi-grey-4: 137, 147, 137;
+  --semi-grey-5: 106, 116, 105;
+  --semi-grey-6: 88, 102, 92;
+  --semi-grey-7: 69, 80, 72;
+  --semi-grey-8: 49, 58, 51;
+  --semi-grey-9: 32, 41, 35;
+  /* 背景层级 */
+  --semi-color-bg-0: #ffffff;
+  --semi-color-bg-1: #f7f8f5;
+  --semi-color-bg-2: #f2f4f0;
+  --semi-color-bg-3: #eaeee7;
+  --semi-color-bg-4: #e1e6df;
+  /* 文本与边框 */
+  --semi-color-text-1: #3c463e;
+  --semi-color-text-2: #58665c;
+  --semi-color-text-3: #8a968c;
+  --semi-color-border: #e1e6df;
+  --semi-color-overlay-bg: rgb(23 31 26 / 60%);
+  /* 阴影与圆角 */
+  --semi-shadow-elevated: 0 8px 24px rgb(32 41 35 / 12%);
+  --semi-border-radius-extra-small: 4px;
+  --semi-border-radius-small: 6px;
+  --semi-border-radius-medium: 8px;
+  --semi-border-radius-large: 12px;
+}
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-primary: var(--primary);
+}
+
+/*
+ * Semi 组件全局适配：
+ * - 输入框统一 44px 触达高度（覆盖 Semi 默认 32px）；
+ * - .semi-input 保留 1px 透明边框，聚焦/错误态无布局抖动，
+ *   且满足 E2E 对输入框 border-top-width 1px 的断言（Semi 默认 border:none）；
+ * - 下拉菜单项 44px 最小高度，满足键盘触达断言。
+ *
+ * 特异性说明：Semi 组件 JS 会 side-effect 引入组件级 CSS，被 Next.js 提取进
+ * page 级 CSS chunk，其加载顺序晚于 layout 级（globals.css 所在 chunk）。
+ * 因此这里的覆盖必须使用高于 Semi 组件级 CSS（如 `.semi-input { border: none }`、
+ * `.semi-input-wrapper-default { height: 32px }`）的特异性，否则会被后加载覆盖。
+ */
+.semi-input-wrapper-default.semi-input-wrapper {
+  height: 44px;
+}
+.semi-input-wrapper-default .semi-input {
+  font-size: 15px;
+  line-height: 42px;
+  height: 42px;
+}
+.semi-input-wrapper .semi-input {
+  border: 1px solid transparent;
+}
+.semi-dropdown-item {
+  min-height: 44px;
 }
 body {
   background: var(--background);
@@ -286,14 +406,22 @@ legend {
 .adorned-input {
   position: relative;
 }
-.password-field .input {
+.password-field .input,
+.password-field .semi-input {
   padding-right: 50px;
 }
-.password-toggle {
+/*
+ * 特异性 (0,2,1)：必须高于 Semi 的 `.semi-button.semi-button-with-icon-only` (0,2,0)。
+ * Semi Button 只有 icon 无 children 时会加 `semi-button-with-icon-only` 类，
+ * 该规则（位于后加载的 page 级 CSS chunk）将按钮强制为 32×32，
+ * 等特异性或更低的选择器均会被覆盖，无法满足 44px 触达标准。
+ */
+.password-field button.password-toggle {
   position: absolute;
   right: 1px;
   top: 0;
   width: 44px;
+  height: 44px;
   padding: 0;
 }
 .login-visual {
@@ -984,56 +1112,67 @@ main.workspace > .notice {
   grid-area: 1 / 1;
 }
 
-.chat-drawer {
-  position: fixed;
-  inset: 0 0 0 auto;
-  margin: 0;
-  width: min(480px, 100%);
-  height: var(--chat-viewport, 100dvh);
-  max-height: none;
-  max-width: none;
-  color: var(--foreground);
+/* AI 助手抽屉（Semi SideSheet 适配） */
+.semi-sidesheet.semi-sidesheet-right {
+  height: var(--chat-viewport, 100%);
+}
+.semi-sidesheet .semi-sidesheet-mask {
+  background-color: rgb(22 39 30 / 32%);
+}
+.semi-sidesheet .semi-sidesheet-inner {
   background: var(--background);
   border-inline-start: 1px solid var(--border);
 }
-.chat-drawer[open] {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+.semi-sidesheet .semi-sidesheet-header {
+  border-bottom: 1px solid var(--border);
 }
-.chat-drawer::backdrop {
-  background: rgb(22 39 30 / 32%);
+.semi-sidesheet .semi-sidesheet-title {
+  flex: 1 1 auto;
+  min-width: 0;
 }
-.chat-header,
-.chat-footer {
-  background: var(--surface);
-  padding: 16px 20px;
-  border-block-end: 1px solid var(--border);
+.semi-sidesheet .semi-sidesheet-close {
+  min-width: 44px;
+  min-height: 32px;
 }
-.chat-header {
+.semi-sidesheet .semi-sidesheet-body {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
 }
-.chat-header > svg {
+.semi-sidesheet .semi-sidesheet-footer {
+  padding: 0;
+}
+.chat-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.chat-title > svg {
   color: var(--primary);
   flex: none;
 }
-.chat-header > div {
-  flex: 1;
-  min-width: 0;
-}
-.chat-header h2 {
+.chat-title h2 {
+  margin: 0;
   font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+  color: var(--foreground);
 }
-.chat-header p {
-  color: var(--muted-foreground);
+.chat-title p {
+  margin-block-start: 2px;
   font-size: 14px;
+  line-height: 20px;
+  color: var(--muted-foreground);
 }
-.chat-close {
-  min-width: 44px;
-  padding-inline: 8px;
+.chat-footer {
+  background: var(--surface);
+  padding: 16px 20px;
 }
 .chat-history {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
   padding: 20px;
@@ -1058,7 +1197,11 @@ main.workspace > .notice {
   justify-items: start;
   margin-block-start: 16px;
 }
-.chat-examples .button {
+.chat-examples .semi-button {
+  height: auto;
+  min-height: 32px;
+  padding-block: 6px;
+  justify-content: flex-start;
   text-align: start;
   white-space: normal;
 }
@@ -1122,11 +1265,13 @@ main.workspace > .notice {
   margin-block-start: 8px;
 }
 @media (max-width: 640px) {
-  .chat-drawer {
-    width: 100%;
+  .semi-sidesheet-right .semi-sidesheet-inner {
+    width: 100% !important;
     border-inline-start: 0;
   }
-  .chat-header,
+  .semi-sidesheet .semi-sidesheet-header {
+    padding: 16px 14px;
+  }
   .chat-footer,
   .chat-history {
     padding-inline: 14px;

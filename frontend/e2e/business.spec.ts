@@ -22,7 +22,10 @@ async function submit(page: Page, replace = false) {
   );
   await page.getByRole("button", { name: "生成行程", exact: true }).click();
   if (replace) {
-    await expect(page.getByRole("alertdialog")).toBeVisible();
+    // Semi Modal 的 role 是 "dialog"（title 自动成为可访问名称），非 Radix 的 "alertdialog"。
+    await expect(
+      page.getByRole("dialog", { name: "替换当前行程？" }),
+    ).toBeVisible();
     await page.getByRole("button", { name: "确认生成并替换" }).click();
   }
   const accepted = await response;
@@ -200,8 +203,9 @@ test("browser to FastAPI, real Graph, SSE and atomic workspace", async ({
     "data-fit",
     "true",
   );
-  page.once("dialog", (dialog) => dialog.accept());
+  // 清除行程使用 Semi Popconfirm 二次确认（okText="清除"），不再是原生 window.confirm。
   await page.getByRole("button", { name: "清除行程" }).click();
+  await page.getByRole("button", { name: "清除", exact: true }).click();
   await expect(page.getByRole("heading", { name: "暂无行程" })).toBeVisible();
   await page.getByRole("button", { name: "用户菜单" }).click();
   const logout = page.getByRole("menuitem", { name: "退出登录" });
@@ -215,6 +219,11 @@ test("browser to FastAPI, real Graph, SSE and atomic workspace", async ({
   await expect(page).toHaveURL(/\/login$/);
   await login(page);
   await expect(page).toHaveURL(/\/plan$/);
+  // /plan 重新挂载会经 session-page.tsx initialize() 重放 /auth/me + /workspace。
+  // 须等表单真正渲染（挂载请求序列全部落地）后再让会话失效，否则在途请求
+  // 在 expire 之后返回 401，会走 clearSession 提前弹回登录页，破坏本用例
+  // 预期的失效触发路径。
+  await expect(page.getByRole("button", { name: "生成行程" })).toBeVisible();
   expect(
     (
       await request.post(

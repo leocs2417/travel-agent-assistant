@@ -1,8 +1,10 @@
 # Travel Agent Assistant · 前端设计
 
-Phase 4.6-A · 人工评审通过
+Phase 4.6-A · 人工评审通过 · 2026-12-01 完成 Semi Design UI 重构（见文末章节）
 
 依据：[PRD](PRD.md) · [技术架构](ARCHITECTURE.md) · [API](../backend/app/task_api.py) · [契约](../backend/app/task_models.py) · [行程模型](../backend/app/domain/planning.py)
+
+本文档第 1–7 节为 Phase 4.6/4.7 时期的设计决策记录，布局结构、信息层级与状态语义仍然有效；组件实现已从 shadcn/ui 迁移到 Semi Design，当前最终视觉规范以文末「Semi Design UI 重构」章节为准。
 
 ## 1. 研究与视觉定位
 
@@ -37,6 +39,8 @@ sRGB 计算显示正文对暖白 14.04:1，辅助文字对暖白 5.68:1，白字
 - **间距与形态** 4、8、12、16、24、32、48px。控件圆角 8px，主要面板 12px，常态平面，弹窗与地图浮层用单层轻阴影。
 - **图标与状态** Lucide 线性图标，尺寸 16/20/24px，功能图标无 Emoji。移动触点至少 44×44 CSS px。选中结合颜色、文字或图标及 ARIA 状态，禁用明确原因，焦点无遮挡。
 - **响应与动效** 移动页边 16px，中等屏 24px，桌面 32px；768px 展开表单字段组，1024px 工作台双栏，1280px 增加留白，容器上限 1440px。仅用 120–180ms 的颜色或透明度过渡为主。尊重减弱动效，关闭地图飞行和平滑滚动。保持页面可缩放。
+
+Semi Design 接入后品牌色板与对比度结论保持不变；Semi 侧的主题映射见文末重构章节，Lucide 图标仅在 Tailwind 自绘区域继续使用，Semi 控件内统一使用 `@douyinfe/semi-icons`。
 
 ## 3. 三页低保真
 
@@ -109,8 +113,8 @@ sRGB 计算显示正文对暖白 14.04:1，辅助文字对暖白 5.68:1，白字
 
 ## 6. 组件规划与契约
 
-- **shadcn 原语** 按需使用 Button、Input、Textarea、Label/Field、RadioGroup、Checkbox、Tabs、AlertDialog、DropdownMenu、Alert、Skeleton。优先原生日期，数量控件组合输入和按钮。替换确认默认聚焦取消，关闭还原触发点焦点。
-- **项目组件** AppHeader、UserMenu、LoginForm、TravelRequirementsForm、PreferenceSelector、TaskProgress、DayTabs、ItineraryTimeline、ItineraryItem、TransportSegment、ItineraryMap、BudgetSummary、TravelSuggestions，以及空态、错误、加载视图。日期和 POI 选择是页面共享状态。
+- **Semi 组件** 基础控件与交互反馈统一使用 Semi Design：Button、Input、TextArea、Dropdown、Modal、Popconfirm、SideSheet 与 `@douyinfe/semi-icons`。偏好单选、兴趣复选与日期控件为带可见标签的自绘控件（保留键盘与触达验收标准）。替换确认默认聚焦取消，关闭还原触发点焦点。
+- **项目组件** AppHeader、LoginForm、TravelRequirementsForm、TaskProgress、ItineraryTimeline、ItineraryMap、BudgetSummary、TravelSuggestions、ChatDrawer、ConfirmDialog，以及空态、错误、加载视图。日期和 POI 选择是页面共享状态。
 
 | 实际契约 | 页面映射 |
 | --- | --- |
@@ -154,3 +158,70 @@ sRGB 计算显示正文对暖白 14.04:1，辅助文字对暖白 5.68:1，白字
 ### 人工复审修正
 
 头像菜单的布局样式覆盖全部 Radix 菜单项，退出登录的图标与文字在同一行垂直居中。输入框、文本域、选择框与偏好控件只保留一层外框，聚焦使用边框色、背景色或文字下划线。移动端登录卡片在品牌栏下方的剩余内容区垂直居中。
+
+## 8. Semi Design UI 重构（2026-12-01 · 最终视觉规范）
+
+经人工授权的前端 UI 层重构：以 Semi Design（`@douyinfe/semi-ui-19@2.105.2`）替换 shadcn/ui + Radix UI 基础组件，保留 Next.js App Router、React 19、TypeScript、Tailwind CSS 4、Zustand、React Hook Form + Zod 与全部业务逻辑、API 契约、状态模型及测试锚点语义。设计定位不变：现代、轻量、精致的 AI 旅行规划工具，森林绿与暖白，控制容器层级与视觉噪音，强化信息层级。
+
+### 技术接入
+
+- React 19 兼容：`SemiProvider`（`components/semi-provider.tsx`）在任何 Semi 组件渲染前引入 `@douyinfe/semi-ui-19/react19-adapter`，再挂 `ConfigProvider`。Semi 组件仅出现在客户端组件内。
+- 按需引入：控件来自 `@douyinfe/semi-ui-19`，图标来自 `@douyinfe/semi-icons`，不引入全量包。
+- CSS 加载顺序：Semi 组件 JS 会 side-effect 引入组件级 CSS，被 Next.js 提取进 page 级 chunk，加载晚于 layout 级 `globals.css`。主题变量覆盖放在 `body` 选择器（变量继承不受加载顺序影响）；组件级覆盖（输入高度、边框等）使用高于 Semi 原选择器的特异性双类选择器。
+- Tailwind Preflight 与 Semi 组件样式无冲突：Tailwind v4 preflight 的 reset 不作用于 Semi 类名，Semi 控件自带盒模型；业务布局仍由 Tailwind 工具类承担。
+
+### 主题机制（Design Token → Semi 变量）
+
+`globals.css` 以 RGB 三元组覆盖 Semi palette 基元（`--semi-blue-*`、`--semi-grey-*` 等），Semi 语义变量（`--semi-color-primary`、hover/active/light 派生）自动联动，避免逐个覆盖语义色：
+
+| 语义 | 覆盖对象 | 品牌值 |
+| --- | --- | --- |
+| primary / link / focus | `--semi-blue-0…9` | 森林绿 `#315C48`（5 号基元） |
+| secondary（苔绿） | `--semi-light-blue-0…9` | `#72957D` |
+| success | `--semi-green-0…9` | `#28634B` |
+| danger | `--semi-red-0…9` | `#9B3832` |
+| warning | `--semi-orange-0…9` | `#725115` |
+| 中性灰阶（暖调） | `--semi-grey-0…9` | 前景 `#202923`、边框 `#E1E6DF` |
+| 背景层级 | `--semi-color-bg-0…4` | 页面 `#F7F8F5`、面板 `#FFFFFF` |
+| 文本 | `--semi-color-text-1…3` | `#3C463E` / `#58665C` / `#8A968C` |
+| 圆角 | `--semi-border-radius-*` | 4/6/8/12px，与原规范一致 |
+| 阴影 | `--semi-shadow-elevated` | 单层轻阴影 `0 8px 24px rgb(32 41 35 / 12%)` |
+
+### 全局适配（globals.css）
+
+- 输入框统一 44px 触达高度（覆盖 Semi 默认 32px），内部文字 15px。
+- `.semi-input` 保留 1px 透明边框：聚焦与错误态无布局抖动，并满足 E2E 对 `border-top-width: 1px` 的既有断言（Semi 默认 `border: none`）。
+- 下拉菜单项最小高度 44px，满足键盘触达断言。
+- 原有品牌 CSS 变量（`--primary`、`--background` 等）保留，供 Tailwind 自绘区域（导航、表单分组、时间轴、地图容器）继续引用。
+
+### 组件映射
+
+| 原（shadcn/Radix） | 现（Semi） | 所在 |
+| --- | --- | --- |
+| Button | `Button` | 全部页面 |
+| Input + 密码眼睛 | `Input` + `IconEyeOpened/EyeClosed` | 登录 |
+| Textarea | `TextArea` | 需求页备注 |
+| DropdownMenu（用户菜单） | `Dropdown` + `IconChevronDown/IconExit` | 顶部导航 |
+| AlertDialog（替换确认） | `Modal`（`components/ui/confirm-dialog.tsx`，聚焦取消） | 需求页 |
+| window.confirm / 自绘确认 | `Popconfirm` | 工作台清除行程 |
+| 自绘抽屉 | `SideSheet` + `IconClose` | AI 助手 |
+| lucide-react 图标 | `@douyinfe/semi-icons` | Semi 控件内 |
+
+保留的自绘控件：出发日期（原生 date）、天数/人数步进器（`IconMinus/IconPlus`）、交通/节奏单选、兴趣复选——均为带可见标签的自绘实现，键盘与 44px 触达验收标准不变。未引入 Semi Tabs/Toast/Banner 等：现有状态提示、进度与标签由业务组件承担，避免重复建设。
+
+### 页面重构要点
+
+- **登录**：双栏布局与本地几何装饰保留；Semi Input + RHF `useController` 受控接线，错误反馈、限流提示与「正在登录」锁定语义不变。
+- **需求页**：792px 容器与字段分组保留；Semi Button/Input/TextArea 承担主操作与输入；替换确认改 Semi Modal。
+- **工作台**：双栏（桌面 45:55）与移动端「行程/地图」切换保留；时间轴引导线、预算明细、建议区仅做 Semi 化与留白优化；清除行程改 Semi Popconfirm；任务进度、失败/取消/空态/地图不可用状态语义不变。
+- **AI 助手**：桌面右侧 SideSheet（480px）与移动端全屏面板保留；消息气泡视觉层级、Enter/Shift+Enter 输入、任务受理临时消息与「行程已更新」规则不变；未采用 Semi Chat（与现有非流式消息模型不匹配）。
+
+### 清理与依赖
+
+- 移除：`@radix-ui/react-alert-dialog`、`@radix-ui/react-dropdown-menu`、`clsx`、`tailwind-merge`；删除 `components/ui/button.tsx`、`lib/utils.ts`。
+- 新增：`@douyinfe/semi-ui-19`、`@douyinfe/semi-icons`（2.105.2）。
+- 保留：`lucide-react`（Tailwind 自绘区域图标）、geist、全部框架依赖未升级。
+
+### 验证
+
+ESLint、Prettier、TypeScript、Vitest 10 项通过；Playwright 离线 E2E 30/30（全量 ×2 重复 + trace）通过，覆盖 1440×900、1024×768、768×1024、390×844 及移动交互；Next.js 生产构建与生产 Preview 隔离门禁通过。真实 LLM、MCP 与地图调用均为 0。发现并修复一处交互缺陷：Semi Popconfirm 的确认回调应为 `onConfirm`（原 `onOk` 未绑定，清除行程无响应），属组件迁移适配问题。E2E 会话失效用例补充「等待规划表单渲染后再触发失效」的时序修复，消除挂载请求与 expire 的既有竞态。实体手机软键盘与完整读屏验收仍待验证。

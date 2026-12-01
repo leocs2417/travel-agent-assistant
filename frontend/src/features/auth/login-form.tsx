@@ -2,13 +2,13 @@
 
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowRight, Eye, EyeOff, LoaderCircle } from "lucide-react";
+import { Button, Input } from "@douyinfe/semi-ui-19";
+import { IconEyeClosed, IconEyeOpened } from "@douyinfe/semi-icons";
 import Link from "next/link";
 import { useController, useForm } from "react-hook-form";
 import { z } from "zod";
 import { Brand } from "@/components/app-header";
 import { ApiError } from "@/lib/api";
-import { Button, Input } from "@/components/ui/button";
 
 export const loginSchema = z.object({
   username: z.string().trim().min(1, "请输入用户名").max(128, "用户名过长"),
@@ -28,7 +28,6 @@ export function LoginForm({
   const [visible, setVisible] = useState(false);
   const [failure, setFailure] = useState("");
   const {
-    register,
     control,
     handleSubmit,
     formState: { errors, isSubmitting },
@@ -37,6 +36,10 @@ export function LoginForm({
     defaultValues: { username: "", password: "" },
   });
 
+  const { field: usernameField } = useController({
+    control,
+    name: "username",
+  });
   const { field: passwordField } = useController({ control, name: "password" });
 
   async function submit(credentials: Credentials) {
@@ -84,7 +87,7 @@ export function LoginForm({
                 aria-describedby={
                   errors.username ? "username-error" : undefined
                 }
-                {...register("username")}
+                {...usernameField}
               />
               {errors.username && (
                 <p id="username-error" className="field-error">
@@ -107,14 +110,19 @@ export function LoginForm({
                   {...passwordField}
                 />
                 <Button
-                  variant="ghost"
+                  theme="borderless"
                   className="password-toggle"
                   aria-label={visible ? "隐藏密码" : "显示密码"}
                   aria-pressed={visible}
+                  icon={
+                    visible ? (
+                      <IconEyeClosed size="large" />
+                    ) : (
+                      <IconEyeOpened size="large" />
+                    )
+                  }
                   onClick={() => setVisible(!visible)}
-                >
-                  {visible ? <EyeOff size={18} /> : <Eye size={18} />}
-                </Button>
+                />
               </div>
               {errors.password && (
                 <p id="password-error" className="field-error">
@@ -129,21 +137,13 @@ export function LoginForm({
             )}
             {!onLogin && <p className="notice">登录服务尚未接入。</p>}
             <Button
-              type="submit"
-              className="w-full"
-              disabled={!onLogin || isSubmitting}
+              htmlType="submit"
+              theme="solid"
+              className="login-submit"
+              disabled={!onLogin}
+              loading={isSubmitting}
             >
-              {isSubmitting ? (
-                <>
-                  <LoaderCircle className="spinner" size={17} />
-                  正在登录
-                </>
-              ) : (
-                <>
-                  登录
-                  <ArrowRight size={17} />
-                </>
-              )}
+              {isSubmitting ? "正在登录" : "登录"}
             </Button>
           </form>
           {preview && (

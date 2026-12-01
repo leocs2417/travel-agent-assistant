@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { Button } from "@douyinfe/semi-ui-19";
 import type { TaskSnapshot } from "@/lib/contracts";
 
 const stages: Record<string, string> = {
@@ -56,7 +56,7 @@ export function TaskProgress({
         {task.error && <p className="field-error">{task.error.message}</p>}
       </div>
       {active && (
-        <Button variant="outline" onClick={onCancel} disabled={busy}>
+        <Button theme="light" onClick={onCancel} disabled={busy}>
           {chat ? "取消任务" : "取消生成"}
         </Button>
       )}

@@ -1,6 +1,6 @@
 # Travel Agent Assistant 工程规范
 
-状态：V1.1 Development Freeze（2026-11-30），功能开发已结束，处于人工体验验收阶段。Phase 4.8-B 接受 PARTIAL 结论，4.8-C 真实地图验收转入人工体验，Phase 5/6 暂不启动。
+状态：V1.1 Development Freeze（2026-11-30），功能开发已结束，处于人工体验验收阶段。2026-12-01 经人工授权单独解除前端 UI 层冻结，在 `refactor/semi-design-ui` 分支完成 Semi Design UI 重构（仅前端 UI，业务语义未变），待人工视觉及交互验收，未合并、未推送；通过后恢复完整冻结。Phase 4.8-B 接受 PARTIAL 结论，4.8-C 真实地图验收转入人工体验，Phase 5/6 暂不启动。
 
 ## V1.1 开发冻结期工作约束
 
@@ -31,7 +31,7 @@
 
 ## 前后端质量规范
 
-- **前端**沿用架构技术栈，采用 pnpm 和 lockfile、ESLint、Prettier、TypeScript Strict Mode、Vitest 和 Playwright。按 feature 组织，页面负责组合，跨模块编排不放入业务组件。优先局部 React State，必要共享状态才放入 Zustand。服务端是正式业务状态唯一可信来源。完整行程、敏感状态和凭据不得写入浏览器持久存储。类型与 Pydantic/OpenAPI 契约同步。UI-UX-PRO-MAX 可辅助视觉和交互，产品范围、后端逻辑及数据契约以冻结基线为准。
+- **前端**沿用架构技术栈，采用 pnpm 和 lockfile、ESLint、Prettier、TypeScript Strict Mode、Vitest 和 Playwright。基础控件与交互反馈统一使用 Semi Design（`@douyinfe/semi-ui-19`，含 React 19 适配器），主题经 CSS 变量覆盖为森林绿暖白；Tailwind 负责布局、响应式与业务样式，不重复建设 Semi 已覆盖的通用组件。按 feature 组织，页面负责组合，跨模块编排不放入业务组件。优先局部 React State，必要共享状态才放入 Zustand。服务端是正式业务状态唯一可信来源。完整行程、敏感状态和凭据不得写入浏览器持久存储。类型与 Pydantic/OpenAPI 契约同步。UI-UX-PRO-MAX 可辅助视觉和交互，产品范围、后端逻辑及数据契约以冻结基线为准。
 - **后端**使用 uv 与 lockfile、Ruff、Ruff Format、mypy、pytest 和 pytest-asyncio。关键函数与数据结构标注类型，外部数据与 API 边界用 Pydantic 校验。业务计算优先纯函数及确定性规则，异步 I/O 避免阻塞事件循环。按架构统一时间、金额、距离、耗时和时区。异常分型并保留有用诊断。可变状态集中于受控 Store，Service 负责正式业务提交。
 - 工具版本及配置以 `backend/pyproject.toml` 与 `frontend/package.json` 为准（Phase 4.1 已确定）。
 
