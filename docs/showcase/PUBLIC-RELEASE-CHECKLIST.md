@@ -48,7 +48,7 @@
 | R11 公开入口 | PARTIAL | README 与 `website/README.md` 的在线文档入口已统一为 `https://showcase.example.invalid`。About、Topics、Website 字段及仓库可见性由人工在 GitHub 设置（拟用 Description「AI-powered travel planning assistant built with LangGraph, MCP, FastAPI, and Next.js…」、Website 同上、11 个 topics）。仓库可见性切换与推送须人工授权。 |
 | R12 Actions 权限与构建 | PASS | `.github/workflows/deploy-website.yml`：`workflow_dispatch` + main 分支且限 `website/**` 与工作流自身路径触发，仅构建 `website/`，`--frozen-lockfile`、`pnpm check`、`pnpm build`，上传 `website/dist`，job 级最小权限，`pages` 并发组与 `github-pages` 环境，无业务密钥、不构建 `frontend`/`backend`。6 个 Action 均经 `git ls-remote` 核实后固定完整 commit SHA 并保留版本注释：checkout v4 `11d5960a326750d5838078e36cf38b85af677262`、setup-node v4 `49933ea5288caeca8642d1e84afbd3f7d6820020`、pnpm/action-setup v4 `b906affcce14559ad1aafd4ab0e942779e9f58b1`、configure-pages v5 `983d7736d9b0ae728b81ab479565c72886d7745b`、upload-pages-artifact v3 `56afc609e74202658d3ffba0e8f6dda462b719fa`、deploy-pages v5 `368f82528645a54fb793d4d04e342629a3f51346`（由 v4 升至 v5，对齐官方 `pages/static.yml`）。 |
 | R13 静态产物 | PASS | 2026-12-01 重新构建（`pnpm install --frozen-lockfile`、`pnpm check` 0 errors/0 warnings/0 hints、`pnpm build` 15 pages、Pagefind 索引 15 个 HTML）：`website/dist` 共 71 个文件、1.6 MB、15 个 HTML，新增 `sitemap-index.xml` 与 `sitemap-0.xml`；根路径链接 313 条、缺失 0；产物检索无密钥正则命中、无内部文档、无本机路径或私网地址（`sk-lifecycle` 为图表文件名误报）。 |
-| R14 Pages、二级域名与 HTTPS | PARTIAL | 域名已确认 `https://showcase.example.invalid`，`astro.config.mjs` 已设 `site`（根路径、不设 `base`），构建已生成 sitemap 且各页输出该域名的 canonical。Pages Source、账号级 TXT 域名验证、`CNAME travel-agent → leocs2417.github.io`、DNS 生效、证书签发与 Enforce HTTPS 均未执行，须人工授权后完成。 |
+| R14 Pages、二级域名与 HTTPS | PARTIAL | 域名已确认 `https://showcase.example.invalid`，`astro.config.mjs` 已设 `site`（根路径、不设 `base`），构建已生成 sitemap 且各页输出该域名的 canonical。Pages 未启用（匿名 API `has_pages: false`）；`showcase.example.invalid` 现有 A 记录指向 `192.0.2.1`（该服务器 nginx 默认页），需人工确认用途后才能改为 `CNAME → leocs2417.github.io`；TXT 验证、证书与 Enforce HTTPS 未执行。 |
 
 放行条件：R09 已由人工决策完成，不再阻塞；R02 远程入口由项目所有人人工确认通过；R05 由人工决定研发文档原样公开。剩余阻塞项仅 R07（如后续替换真实素材）与 R14（Pages/DNS/HTTPS 待执行）。公开仓库、推送与部署须逐项取得人工远程操作批准，见文末《Step 9 执行记录》。
 
@@ -121,28 +121,32 @@
 - 产物检索：无密钥正则命中（唯一命中 `sk-lifecycle` 为图表文件名误报）、无内部文档、无本机路径或私网地址、无 `node_modules`/`dist`/缓存/临时文件进入待提交范围。
 - 未调用真实 LLM、MCP 或地图服务；未重新执行完整业务测试（复用历史验收证据）。
 
-### 9.8 本地提交及合并准备｜待人工授权（未执行）
+### 9.8 本地提交及合并准备｜AGENT VERIFIED（已获人工授权）
 
-- 拟按职责拆分提交：`docs: finalize project showcase release`、`chore: configure safe public development defaults`、`ci: configure GitHub Pages deployment`。
-- 合并前须复核 `main` 与 `origin/main` 且取得授权，优先 fast-forward；不执行 force push。
+- 按职责拆分为 3 个提交（`docs/project-showcase`）：`188113e docs: finalize project showcase release`、`dd42ca9 docs: add third-party notices and usage declaration`、`89ed9e2 ci: configure GitHub Pages deployment`；提交前工作区仅含预期改动，密钥与本机路径扫描无命中。
+- `main` 与 `origin/main` 合并前同为 `2d12678`，采用 `git merge --ff-only` 快进到 `89ed9e2`，无冲突、未改写历史。
 
-### 9.9 仓库正式公开｜NOT EXECUTED
+### 9.9 仓库正式公开｜AGENT VERIFIED（远程实测）
 
-需人工授权：push `main` → 校验远程 `main` 与本地一致 → Private 切 Public → 未登录状态访问确认 → README/源码/研发文档显示正常。本机 `gh` 未安装，按约束不为自动化安装。
+- `git push origin main`：`2d12678..89ed9e2  main -> main`；`git ls-remote origin refs/heads/main` = `89ed9e2a433fea66f3e14778d1a262fe62d51a7a`，与本地 HEAD 一致。
+- 仓库实际可见性经匿名 API 核实：`"private": false`、`"visibility": "public"`、`default_branch: main`、`has_pages: false`、`license: null`。仓库页匿名访问 HTTP 200；匿名单文件核查 `docs/ACCEPTANCE.md`、`.github/workflows/deploy-website.yml`、`THIRD-PARTY-NOTICES.md`、`website/astro.config.mjs` 均 200。
+- 因此无需再执行「Private → Public」切换；可见性已是 Public，本次推送内容即对第三方可见。
+- 说明：本机 `gh` 未安装，按约束不为自动化安装；远程内容审查仍为项目所有人人工确认（见 R02）。
 
 ### 9.10 GitHub Pages 配置｜NOT EXECUTED
 
-Settings → Pages → Source = GitHub Actions；确认 `github-pages` 环境、main 分支部署权限、工作流权限、Custom domain = `showcase.example.invalid`。
+匿名 API `has_pages: false`，Pages 尚未启用。需人工在 Settings → Pages → Source = GitHub Actions，确认 `github-pages` 环境、main 分支部署权限、工作流权限，并填写 Custom domain = `showcase.example.invalid`。
 
-### 9.11 域名验证与 DNS｜NOT EXECUTED
+### 9.11 域名验证与 DNS｜NOT EXECUTED（发现既有解析冲突）
 
-- 账号级 Pages TXT 验证记录名称与值以 GitHub 页面实际显示为准（不得编造）。
-- `example.invalid` DNS 新增 `CNAME`：主机记录 `travel-agent`、记录值 `leocs2417.github.io`、TTL 默认或 600 秒；先确认该子域无冲突。
-- HTTPS 绑定与证书签发后启用 Enforce HTTPS；DNS 生效与签发状态未验证。
+- DNS 实测（`dig`，2026-12-01）：`showcase.example.invalid` **已存在 A 记录指向 `192.0.2.1`**（与 `example.invalid` 根域同一服务器 IP），HTTP 返回该服务器 nginx 默认页；无 `/` 级 CNAME。随机子域探测无结果，说明不是通配解析，而是该子域独立的既有记录。**必须先由所有人确认该记录用途，才能改为 `CNAME → leocs2417.github.io`；不得擅自删除既有解析。**
+- `_github-pages-challenge-*` TXT 记录尚不存在，域名所有权验证未执行；记录名称与值须以 GitHub 页面实际显示为准，不得编造。
+- NS 为 `candice.dnspod.net` / `gopher.dnspod.net`（DNSPod）；未修改根域 `@`、`www`、Blog 及其他子域。
+- HTTPS 绑定、证书签发与 Enforce HTTPS 均未执行，状态为 NOT VERIFIED。
 
 ### 9.12 首次正式部署｜NOT EXECUTED
 
-`workflow_dispatch` 手动触发 main；逐项检查 checkout、Node、pnpm、安装、`pnpm check`、build、Artifact 上传与 Pages 部署。
+Pages 未启用前无法触发。启用后以 `workflow_dispatch` 手动触发 main，逐项检查 checkout、Node、pnpm、安装、`pnpm check`、build、Artifact 上传与 Pages 部署。
 
 ### 9.13 正式环境验收｜NOT EXECUTED
 
@@ -163,10 +167,10 @@ Description、Website `https://showcase.example.invalid`、11 个 topics 待取�
 | 9.5 域名与 Astro | AGENT VERIFIED |
 | 9.6 Actions | AGENT VERIFIED |
 | 9.7 本地验收 | AGENT VERIFIED |
-| 9.8 提交与合并 | NOT EXECUTED（待授权） |
-| 9.9 公开仓库 | NOT EXECUTED |
+| 9.8 提交与合并 | AGENT VERIFIED |
+| 9.9 公开仓库 | AGENT VERIFIED（已为 Public，推送完成） |
 | 9.10 Pages 设置 | NOT EXECUTED |
-| 9.11 DNS 与 HTTPS | NOT EXECUTED |
+| 9.11 DNS 与 HTTPS | NOT EXECUTED（既有 A 记录冲突待人工确认） |
 | 9.12 首次部署 | NOT EXECUTED |
 | 9.13 正式验收 | NOT EXECUTED |
 | 9.14 About/Topics | NOT EXECUTED |
