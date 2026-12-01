@@ -32,3 +32,6 @@ users.json
 poc/results/summary.json
 .tools/
 users.json.lock
+
+# Local-only deployment entry point
+/deploy.sh
