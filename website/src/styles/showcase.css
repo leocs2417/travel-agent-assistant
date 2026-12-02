@@ -168,14 +168,25 @@
   }
 }
 
+.site-title {
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.site-title img {
+  width: 28px;
+  height: 28px;
+}
+
+@media (width >= 50rem) {
+  .site-title {
+    gap: 12px;
+  }
+}
+
 @media (width < 30rem) {
   header.header {
     --sl-nav-gap: 0.625rem;
-  }
-
-  .site-title {
-    font-size: 1rem;
-    line-height: 1.2;
   }
 
   .hero {

@@ -8,7 +8,8 @@ export default defineConfig({
   server: { host: '127.0.0.1', port: 4321 },
   integrations: [
     starlight({
-      title: 'Travel Agent Assistant',
+      title: '智能旅行助手',
+      logo: { src: './public/favicon.svg' },
       description: '智能旅行规划助手的项目与工程案例。',
       defaultLocale: 'root',
       locales: { root: { label: '简体中文', lang: 'zh-CN' } },
