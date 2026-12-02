@@ -123,6 +123,10 @@
   text-align: center;
 }
 
+.sl-markdown-content .showcase-image-link > img {
+  cursor: zoom-in;
+}
+
 .showcase-image-link > span {
   display: inline-flex;
   align-items: center;

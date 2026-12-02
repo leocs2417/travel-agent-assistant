@@ -4,7 +4,121 @@ import Default from '@astrojs/starlight/components/MarkdownContent.astro';
 
 <Default><slot /></Default>
 
+<dialog class="image-preview" aria-label="图片预览">
+  <div class="image-preview-tools">
+    <button type="button" data-zoom="-0.25" aria-label="缩小">−</button>
+    <output class="image-preview-scale" aria-label="缩放比例">100%</output>
+    <button type="button" data-zoom="0.25" aria-label="放大">+</button>
+    <button type="button" data-reset>适应窗口</button>
+    <button type="button" data-close aria-label="关闭大图" autofocus>×</button>
+  </div>
+  <div class="image-preview-body"><img alt="" /></div>
+</dialog>
+
+<style>
+  .image-preview {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    color: var(--sl-color-white);
+    background: var(--sl-color-bg);
+  }
+
+  .image-preview[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  :global(html:has(.image-preview[open])) {
+    overflow: hidden;
+  }
+
+  .image-preview-tools {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    padding: 0.75rem;
+  }
+
+  .image-preview-tools button {
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+    padding: 0 0.75rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.5rem;
+    color: inherit;
+    background: var(--sl-color-bg-nav);
+    cursor: pointer;
+  }
+
+  .image-preview-body {
+    display: grid;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    place-items: safe center;
+    cursor: zoom-out;
+  }
+
+  .image-preview-scale {
+    align-self: center;
+    min-width: 4ch;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .image-preview-body img {
+    display: block;
+    max-width: none;
+    height: auto;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+</style>
+
 <script>
+  const dialog = document.querySelector<HTMLDialogElement>('.image-preview');
+  const body = dialog?.querySelector<HTMLElement>('.image-preview-body');
+  const preview = body?.querySelector('img');
+  const scale = dialog?.querySelector('output');
+  let zoom = 1;
+
+  function sizePreview() {
+    if (scale) scale.value = `${Math.round(zoom * 100)}%`;
+
+    if (!body || !preview?.naturalWidth || !dialog?.open) return;
+
+    const fit = Math.min(
+      (body.clientWidth - 16) / preview.naturalWidth,
+      (body.clientHeight - 16) / preview.naturalHeight,
+    );
+    preview.style.width = `${Math.max(1, preview.naturalWidth * fit * zoom)}px`;
+  }
+
+  dialog?.querySelector('[data-close]')?.addEventListener('click', () => dialog.close());
+  body?.addEventListener('click', () => dialog?.close());
+  preview?.addEventListener('load', sizePreview);
+  window.addEventListener('resize', sizePreview);
+
+  for (const button of dialog?.querySelectorAll<HTMLButtonElement>('[data-zoom]') ?? []) {
+    button.addEventListener('click', () => {
+      zoom = Math.max(0.5, Math.min(4, zoom + Number(button.dataset.zoom)));
+      sizePreview();
+    });
+  }
+
+  dialog?.querySelector('[data-reset]')?.addEventListener('click', () => {
+    zoom = 1;
+    sizePreview();
+    body?.scrollTo(0, 0);
+  });
+
   for (const image of document.querySelectorAll<HTMLImageElement>(
     '.sl-markdown-content :is(p, figure) > img',
   )) {
@@ -15,6 +129,21 @@ import Default from '@astrojs/starlight/components/MarkdownContent.astro';
 
     const label = document.createElement('span');
     label.textContent = '查看大图';
+    link.addEventListener('click', (event) => {
+      if (!dialog || !preview || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return;
+      }
+
+      event.preventDefault();
+      zoom = 1;
+      preview.src = image.currentSrc || image.src;
+      preview.alt = image.alt;
+      link.focus();
+      dialog.showModal();
+      sizePreview();
+      body?.scrollTo(0, 0);
+    });
+
     image.before(link);
     link.append(image, label);
   }
